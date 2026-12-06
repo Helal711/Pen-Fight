@@ -1,0 +1,35 @@
+*.iml
+.gradle
+.kotlin
+/local.properties
+/.idea/caches
+/.idea/libraries
+/.idea/modules.xml
+/.idea/workspace.xml
+/.idea/navEditor.xml
+/.idea/assetWizardSettings.xml
+.DS_Store
+/build
+/app/build
+/.build-outputs
+/captures
+.externalNativeBuild
+.cxx
+local.properties
+.env
+.env.*
+!.env.example
+
+# Signing keystores & release credentials (never commit private upload keys)
+debug.keystore
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+keystore.properties
+signing.properties
+
+# Built release/debug binaries
+*.apk
+*.aab

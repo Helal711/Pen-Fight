@@ -1,0 +1,32 @@
+<resources>
+    <string name="app_name">Pen Fight</string>
+    <string name="cd_wood_desk_background">Warm wooden school desk background</string>
+    <string name="cd_app_emblem">Pen Fight crossed pens emblem</string>
+    <string name="cd_navigate_back">Navigate back</string>
+    <string name="cd_toggle_grid">Toggle arena coordinate grid</string>
+    <string name="cd_language_icon">Language selection</string>
+    <string name="cd_rules_icon">How to play rules</string>
+    <string name="cd_arena_icon">Desk arena stage</string>
+    <string name="cd_settings_icon">Display and language settings</string>
+    <string name="cd_player_avatar">Player avatar</string>
+    <string name="cd_gold_coin">Gold coin wallet balance</string>
+    <string name="cd_hero_desk_pens">Two colorful pens facing off on a wooden school desk</string>
+    <string name="cd_shop_icon">Open pen shop</string>
+    <string name="cd_leaderboard_icon">Open leaderboard</string>
+    <string name="cd_close_sheet">Close mode selection sheet</string>
+    <string name="cd_pause_game">Pause match</string>
+    <string name="cd_arena_playfield">Interactive wooden school desk pen fight arena</string>
+    <string name="cd_round_winner_trophy">Round winner trophy</string>
+    <string name="cd_victory_pen_illustration">Winning pen celebration illustration</string>
+    <string name="cd_defeat_pen_illustration">Encouraging match summary pen illustration</string>
+    <string name="cd_coin_reward_animation">Gold coin reward collection animation</string>
+    <string name="cd_pen_preview">Pen visual preview</string>
+    <string name="cd_theme_preview">Desk theme visual preview</string>
+    <string name="cd_locked_item">Locked item</string>
+    <string name="cd_equipped_item">Equipped item</string>
+    <string name="cd_purchase_success">Purchase successful celebration</string>
+    <string name="cd_tutorial_illustration">Interactive how to play tutorial illustration</string>
+    <string name="cd_golden_smash_ability">Activate Golden Smash special pen ability</string>
+    <string name="cd_leaderboard_podium">Top three local leaderboard podium</string>
+    <string name="cd_rarity_badge">Pen rarity indicator</string>
+</resources>

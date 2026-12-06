@@ -1,0 +1,6 @@
+{
+  "name": "Pen Fight",
+  "description": "A portrait 2D school-desk Pen Fight game foundation with warm wooden desk aesthetics, paper surfaces, and Bangla-friendly typography.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
