@@ -1,12 +1,14 @@
 package com.example.ui.viewmodel
 
 import androidx.lifecycle.ViewModel
+import com.example.game.LevelProgression
 import com.example.game.result.InMemoryWalletPersistence
 import com.example.game.result.RewardClaimManager
 import com.example.game.result.RewardClaimOutcome
 import com.example.game.result.WalletPersistence
 import com.example.settings.AppSettings
 import com.example.settings.InMemorySettingsPersistence
+import com.example.settings.PlayerNameValidator
 import com.example.settings.SettingsPersistence
 import com.example.settings.SettingsRepository
 import com.example.shop.PenCatalog
@@ -46,6 +48,7 @@ data class MatchConfig(
     val player1Name: String,
     val player2Name: String,
     val cpuDifficulty: CpuDifficulty? = null,
+    val levelNumber: Int = LevelProgression.INITIAL_LEVEL,
     val equippedPenId: String = PenCatalog.CLASSIC_BALL_PEN_ID,
     val player2PenId: String? = null
 )
@@ -53,20 +56,31 @@ data class MatchConfig(
 data class PenFightUiState(
     val settings: AppSettings = AppSettings(),
     val settingsLoadedFromDisk: Boolean = false,
-    // Player profile & locally persisted wallet state
-    val playerName: String = "Desk Champ",
+    // Locally persisted coin wallet balance (kept strictly separate from round points)
     val coinBalance: Int = WalletPersistence.DEFAULT_INITIAL_COINS,
     // Mode Selection Bottom Sheet state
     val isModeSheetOpen: Boolean = false,
     val selectedMode: GameMode = GameMode.VS_CPU,
-    val selectedDifficulty: CpuDifficulty = CpuDifficulty.MEDIUM,
+    val selectedDifficulty: CpuDifficulty = CpuDifficulty.EASY,
     val player1Input: String = "",
     val player2Input: String = "",
     val showTwoPlayerValidation: Boolean = false,
-    // Active configured matchup + session nonce for Play Again resets
+    // Active configured matchup + session nonce for Next Level / Try Again resets
     val activeMatchConfig: MatchConfig? = null,
     val matchSessionNonce: Int = 0
 ) {
+    val playerName: String
+        get() = settings.playerName
+
+    val currentLevel: Int
+        get() = settings.currentLevel
+
+    val highestLevelReached: Int
+        get() = settings.highestLevelReached
+
+    val totalPointsEarned: Int
+        get() = settings.totalPointsEarned
+
     val language: AppLanguage
         get() = settings.language
 
@@ -83,7 +97,11 @@ data class PenFightUiState(
         get() = settings.tutorialCompleted
 
     val autoCpuName: String
-        get() = selectedDifficulty.autoCpuName(language)
+        get() = LevelProgression.cpuOpponentName(
+            levelNumber = currentLevel,
+            difficulty = selectedDifficulty,
+            language = language
+        )
 
     val isPlayer1InputValid: Boolean
         get() = player1Input.trim().isNotEmpty()
@@ -107,14 +125,18 @@ class PenFightViewModel(
     private var walletPersistence: WalletPersistence = initialPersistence
     private var claimManager = RewardClaimManager(initialPersistence)
     private var persistenceAttached = false
+    private val recordedPointsMatchIds = mutableSetOf<String>()
 
     val settingsRepository: SettingsRepository = SettingsRepository(initialSettingsPersistence)
     private var settingsPersistenceAttached = false
 
+    private val initialSettings = settingsRepository.getSettings()
     private val _uiState = MutableStateFlow(
         PenFightUiState(
-            settings = settingsRepository.getSettings(),
-            coinBalance = claimManager.loadInitialBalance()
+            settings = initialSettings,
+            coinBalance = claimManager.loadInitialBalance(),
+            selectedDifficulty = LevelProgression.difficultyForLevel(initialSettings.currentLevel),
+            player1Input = initialSettings.playerName
         )
     )
     val uiState: StateFlow<PenFightUiState> = _uiState.asStateFlow()
@@ -144,17 +166,63 @@ class PenFightViewModel(
 
     /**
      * Attaches Android SharedPreferences settings persistence once at startup so audio,
-     * language, vibration, Reduce Motion, grid, and tutorial completion persist locally.
+     * language, vibration, Reduce Motion, grid, tutorial completion, editable player name,
+     * and level progression persist locally.
      */
     fun attachSettingsPersistence(persistence: SettingsPersistence) {
         if (settingsPersistenceAttached) return
         settingsPersistenceAttached = true
         val loaded = settingsRepository.attachPersistence(persistence)
-        _uiState.update {
-            it.copy(
+        _uiState.update { state ->
+            state.copy(
                 settings = loaded,
-                settingsLoadedFromDisk = true
+                settingsLoadedFromDisk = true,
+                selectedDifficulty = LevelProgression.difficultyForLevel(loaded.currentLevel),
+                player1Input = if (state.player1Input.isBlank() ||
+                    state.player1Input == PlayerNameValidator.DEFAULT_PLAYER_NAME
+                ) {
+                    loaded.playerName
+                } else {
+                    state.player1Input
+                }
             )
+        }
+    }
+
+    /**
+     * Validates and persists a new editable player display name (1..16 chars, English or Bengali).
+     * Returns true if accepted & saved, false if blank/invalid.
+     */
+    fun updatePlayerDisplayName(rawName: String): Boolean {
+        val updated = settingsRepository.setPlayerName(rawName) ?: return false
+        _uiState.update { state ->
+            val refreshedConfig = state.activeMatchConfig?.let { existing ->
+                if (existing.mode == GameMode.VS_CPU) {
+                    existing.copy(player1Name = updated.playerName)
+                } else {
+                    existing
+                }
+            }
+            state.copy(
+                settings = updated,
+                player1Input = updated.playerName,
+                activeMatchConfig = refreshedConfig
+            )
+        }
+        return true
+    }
+
+    /**
+     * Persists match gameplay points once per unique matchId (kept strictly separate from coins).
+     */
+    fun recordMatchPoints(matchId: String, pointsEarned: Int): Boolean {
+        val cleanId = matchId.trim()
+        if (cleanId.isEmpty() || pointsEarned <= 0) return false
+        synchronized(walletLock) {
+            if (!recordedPointsMatchIds.add(cleanId)) return false
+            val updated = settingsRepository.addEarnedPoints(pointsEarned)
+            _uiState.update { it.copy(settings = updated) }
+            return true
         }
     }
 
@@ -222,7 +290,8 @@ class PenFightViewModel(
         _uiState.update {
             it.copy(
                 isModeSheetOpen = true,
-                showTwoPlayerValidation = false
+                showTwoPlayerValidation = false,
+                player1Input = it.player1Input.ifBlank { it.playerName }
             )
         }
     }
@@ -250,12 +319,12 @@ class PenFightViewModel(
     }
 
     fun updatePlayer1Input(value: String) {
-        val sanitized = value.take(MAX_PLAYER_NAME_LENGTH)
+        val sanitized = value.take(PlayerNameValidator.MAX_LENGTH)
         _uiState.update { it.copy(player1Input = sanitized) }
     }
 
     fun updatePlayer2Input(value: String) {
-        val sanitized = value.take(MAX_PLAYER_NAME_LENGTH)
+        val sanitized = value.take(PlayerNameValidator.MAX_LENGTH)
         _uiState.update { it.copy(player2Input = sanitized) }
     }
 
@@ -275,6 +344,7 @@ class PenFightViewModel(
                     player1Name = current.playerName,
                     player2Name = current.autoCpuName,
                     cpuDifficulty = current.selectedDifficulty,
+                    levelNumber = current.currentLevel,
                     equippedPenId = equippedPenId,
                     player2PenId = player2PenId
                 )
@@ -301,6 +371,7 @@ class PenFightViewModel(
                         player1Name = p1,
                         player2Name = p2,
                         cpuDifficulty = null,
+                        levelNumber = current.currentLevel,
                         equippedPenId = equippedPenId,
                         player2PenId = player2PenId
                     )
@@ -319,13 +390,61 @@ class PenFightViewModel(
     }
 
     /**
-     * Reuses the existing MatchConfig (preserving game mode and CPU difficulty),
-     * refreshes equippedPenId if provided, and bumps matchSessionNonce for a new match.
+     * Advances persistently to the next level (Level 1 -> Level 2 -> Level 3 -> Level 4+),
+     * updates CPU difficulty progression for VS CPU mode, refreshes equippedPenId, and bumps
+     * matchSessionNonce so a fresh match begins without duplicating prior rewards.
+     */
+    fun prepareNextLevelSession(equippedPenId: String? = null): Int {
+        val updatedSettings = settingsRepository.advanceToNextLevel()
+        val nextLevel = updatedSettings.currentLevel
+        val nextDifficulty = LevelProgression.difficultyForLevel(nextLevel)
+
+        _uiState.update { state ->
+            val existing = state.activeMatchConfig
+            val updatedConfig = when {
+                existing == null -> MatchConfig(
+                    mode = GameMode.VS_CPU,
+                    player1Name = updatedSettings.playerName,
+                    player2Name = LevelProgression.cpuOpponentName(nextLevel, nextDifficulty, updatedSettings.language),
+                    cpuDifficulty = nextDifficulty,
+                    levelNumber = nextLevel,
+                    equippedPenId = equippedPenId ?: PenCatalog.CLASSIC_BALL_PEN_ID
+                )
+                existing.mode == GameMode.VS_CPU -> existing.copy(
+                    player1Name = updatedSettings.playerName,
+                    player2Name = LevelProgression.cpuOpponentName(nextLevel, nextDifficulty, updatedSettings.language),
+                    cpuDifficulty = nextDifficulty,
+                    levelNumber = nextLevel,
+                    equippedPenId = equippedPenId ?: existing.equippedPenId
+                )
+                else -> existing.copy(
+                    levelNumber = nextLevel,
+                    equippedPenId = equippedPenId ?: existing.equippedPenId
+                )
+            }
+            state.copy(
+                settings = updatedSettings,
+                selectedDifficulty = if (updatedConfig.mode == GameMode.VS_CPU) nextDifficulty else state.selectedDifficulty,
+                activeMatchConfig = updatedConfig,
+                matchSessionNonce = state.matchSessionNonce + 1
+            )
+        }
+        return nextLevel
+    }
+
+    /**
+     * Reuses the existing MatchConfig (preserving game mode, level, and CPU difficulty),
+     * refreshes equippedPenId if provided, and bumps matchSessionNonce for a retry match.
      */
     fun preparePlayAgainSession(equippedPenId: String? = null) {
         _uiState.update { state ->
             val updatedConfig = state.activeMatchConfig?.let { existing ->
-                if (equippedPenId != null) existing.copy(equippedPenId = equippedPenId) else existing
+                val withPen = if (equippedPenId != null) existing.copy(equippedPenId = equippedPenId) else existing
+                if (withPen.mode == GameMode.VS_CPU) {
+                    withPen.copy(player1Name = state.playerName)
+                } else {
+                    withPen
+                }
             }
             state.copy(
                 activeMatchConfig = updatedConfig,
@@ -383,6 +502,6 @@ class PenFightViewModel(
     fun isMatchRewardClaimed(matchId: String): Boolean = claimManager.isMatchClaimed(matchId)
 
     companion object {
-        private const val MAX_PLAYER_NAME_LENGTH = 20
+        const val MAX_PLAYER_NAME_LENGTH = PlayerNameValidator.MAX_LENGTH
     }
 }

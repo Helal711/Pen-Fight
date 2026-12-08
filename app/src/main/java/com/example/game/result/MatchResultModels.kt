@@ -38,6 +38,7 @@ data class MatchResult(
     val matchId: String,
     val mode: GameMode,
     val cpuDifficulty: CpuDifficulty?,
+    val levelNumber: Int = 1,
     val outcome: MatchOutcomeCategory,
     val winnerSlot: PlayerSlot,
     val winnerName: String,

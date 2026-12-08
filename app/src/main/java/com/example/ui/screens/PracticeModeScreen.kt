@@ -97,9 +97,14 @@ fun PracticeModeScreen(
                 PracticeAudioEvent.Flicked -> {
                     soundPlayer.playSfx(SoundEffect.PEN_FLICK)
                 }
-                PracticeAudioEvent.Collided -> {
-                    soundPlayer.playSfx(SoundEffect.PEN_COLLISION)
+                is PracticeAudioEvent.Collided -> {
+                    soundPlayer.playSfx(
+                        if (event.isStrong) SoundEffect.PEN_STRONG_COLLISION else SoundEffect.PEN_COLLISION
+                    )
                     hapticPlayer.trigger(HapticCue.PEN_COLLISION)
+                }
+                PracticeAudioEvent.DeskBoundary -> {
+                    soundPlayer.playSfx(SoundEffect.DESK_BOUNDARY)
                 }
                 PracticeAudioEvent.FellOff -> {
                     soundPlayer.playSfx(SoundEffect.PEN_FALLING)

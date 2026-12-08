@@ -149,11 +149,11 @@ fun DefeatScreen(
                     reduceMotion = reduceMotion
                 )
 
-                // Notebook paper summary card: winning opponent, score, round-by-round breakdown
+                // Notebook paper summary card: winning opponent, points score, round-by-round breakdown
                 PaperCard(
                     style = PaperCardStyle.NotebookLined,
                     title = result.winnerName,
-                    subtitle = copy.opponentWinnerLabel,
+                    subtitle = "${copy.opponentWinnerLabel} • ${String.format(copy.levelBadgeFormat, result.levelNumber)}",
                     badgeText = "${result.player1Score} — ${result.player2Score}",
                     badgeColor = colors.penBlue,
                     leadingIcon = Icons.Rounded.SportsScore,

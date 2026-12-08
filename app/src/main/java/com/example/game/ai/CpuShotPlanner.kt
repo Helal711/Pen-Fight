@@ -138,16 +138,16 @@ object CpuShotPlanner {
             }
         }
 
-        // Round urgency & center-control factor when few turns remain in the round
+        // Center-control & extended-rally knockout urgency (unlimited turns, never stalls)
         val endX = context.cpuPen.x + dirX * minOf(estimatedTravel, context.distanceToOpponent)
         val endY = context.cpuPen.y + dirY * minOf(estimatedTravel, context.distanceToOpponent)
         val centerDist = hypot(endX - DeskBounds.CENTER_X, endY - DeskBounds.CENTER_Y)
-        val lowTurnUrgency = if (context.remainingTurnsInRound <= 3) 1.8f else 0.7f
-        score += ((550f - centerDist) / 220f) * 10f * profile.centerControlWeight * lowTurnUrgency
+        val centerFactor = if (context.turnsTakenInRound >= 8) 0.95f else 0.7f
+        score += ((550f - centerDist) / 220f) * 10f * profile.centerControlWeight * centerFactor
 
-        // Slight aggression boost if opponent is on match point (1 round won)
-        if (context.opponentRoundsWon >= 1 && collisionCheck.hitsOpponent) {
-            score += 8f * profile.knockoutWeight
+        // Boost decisive hits during Final Round (+25 pts) or extended rallies
+        if (collisionCheck.hitsOpponent && (context.isFinalRound || context.turnsTakenInRound >= 10 || context.opponentRoundsWon >= 2)) {
+            score += 10f * profile.knockoutWeight
         }
 
         return ScoredCandidate(

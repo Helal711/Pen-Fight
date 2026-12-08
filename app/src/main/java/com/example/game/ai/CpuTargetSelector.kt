@@ -4,7 +4,6 @@ import com.example.game.DeskBounds
 import com.example.game.GameState
 import com.example.game.PenState
 import com.example.game.PlayerSlot
-import com.example.game.RoundController
 import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -25,7 +24,8 @@ data class CpuTargetContext(
     val opponentEdgePushDirY: Float,
     val cpuRoundsWon: Int,
     val opponentRoundsWon: Int,
-    val remainingTurnsInRound: Int,
+    val turnsTakenInRound: Int,
+    val isFinalRound: Boolean,
     val targetPoints: List<TargetPoint>
 )
 
@@ -56,8 +56,6 @@ object CpuTargetSelector {
 
         val cpuEdgeMargin = nearestEdgeMargin(cpuPen.x, cpuPen.y)
         val oppEdgeInfo = nearestEdgeVector(opponentPen.x, opponentPen.y)
-        val remainingTurns = (RoundController.MAX_TURNS_PER_ROUND - state.match.turnsTakenInRound)
-            .coerceAtLeast(1)
 
         val oppRad = opponentPen.angleDeg * (PI.toFloat() / 180f)
         val oppHalfLen = opponentPen.length * 0.5f
@@ -98,7 +96,8 @@ object CpuTargetSelector {
             opponentEdgePushDirY = oppEdgeInfo.dirY,
             cpuRoundsWon = cpuPlayer.roundsWon,
             opponentRoundsWon = opponentPlayer.roundsWon,
-            remainingTurnsInRound = remainingTurns,
+            turnsTakenInRound = state.match.turnsTakenInRound,
+            isFinalRound = state.match.isFinalRound,
             targetPoints = targets
         )
     }

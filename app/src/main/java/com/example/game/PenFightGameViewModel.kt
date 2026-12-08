@@ -22,9 +22,14 @@ import kotlinx.coroutines.launch
 sealed interface GameFeedbackEvent {
     data object AbilityActivated : GameFeedbackEvent
     data class PenFlicked(val isGoldenSmash: Boolean) : GameFeedbackEvent
-    data class PenCollision(val isGoldenSmash: Boolean) : GameFeedbackEvent
+    data class PenCollision(
+        val isGoldenSmash: Boolean,
+        val isStrongImpact: Boolean = false
+    ) : GameFeedbackEvent
+    data object DeskBoundaryHit : GameFeedbackEvent
     data object PenFellOffDesk : GameFeedbackEvent
-    data class RoundCompleted(val isDraw: Boolean) : GameFeedbackEvent
+    data class RoundCompleted(val isDraw: Boolean, val pointsAwarded: Int = 0) : GameFeedbackEvent
+    data object FinalRoundUnlocked : GameFeedbackEvent
     data object MatchCompleted : GameFeedbackEvent
 }
 
@@ -84,7 +89,8 @@ class PenFightGameViewModel(
      */
     fun onTouchStart(logicalX: Float, logicalY: Float): Boolean {
         val current = _gameState.value
-        if (current.isPaused || current.match.phase != MatchPhase.READY_FOR_FLICK) return false
+        if (current.isPaused || current.match.showFinalRoundAnnouncement) return false
+        if (current.match.phase != MatchPhase.READY_FOR_FLICK) return false
         if (current.match.isCpuTurn || current.isCpuBusy) return false
         if (current.pen1.isMoving || current.pen2.isMoving) return false
 
@@ -192,7 +198,15 @@ class PenFightGameViewModel(
         )
 
         if (stepResult.hadCollision) {
-            _feedbackEvents.tryEmit(GameFeedbackEvent.PenCollision(isGoldenSmash = stepResult.knockbackBoostApplied))
+            _feedbackEvents.tryEmit(
+                GameFeedbackEvent.PenCollision(
+                    isGoldenSmash = stepResult.knockbackBoostApplied,
+                    isStrongImpact = stepResult.isStrongCollision
+                )
+            )
+        }
+        if (stepResult.hitDeskBoundary) {
+            _feedbackEvents.tryEmit(GameFeedbackEvent.DeskBoundaryHit)
         }
         if (stepResult.pen1FellNow || stepResult.pen2FellNow) {
             _feedbackEvents.tryEmit(GameFeedbackEvent.PenFellOffDesk)
@@ -230,7 +244,8 @@ class PenFightGameViewModel(
                 MatchPhase.ROUND_OVER -> {
                     cancelPendingCpuTurn()
                     val isDraw = nextMatch.lastRoundResult?.outcome == RoundOutcomeType.DRAW
-                    _feedbackEvents.tryEmit(GameFeedbackEvent.RoundCompleted(isDraw = isDraw))
+                    val pts = nextMatch.lastRoundResult?.pointsAwarded ?: 0
+                    _feedbackEvents.tryEmit(GameFeedbackEvent.RoundCompleted(isDraw = isDraw, pointsAwarded = pts))
                 }
                 MatchPhase.MATCH_OVER -> {
                     cancelPendingCpuTurn()
@@ -245,8 +260,27 @@ class PenFightGameViewModel(
 
     fun advanceRound() {
         cancelPendingCpuTurn()
+        var announcedFinalRound = false
         _gameState.update { current ->
-            RoundController.advanceToNextRound(current)
+            val updated = RoundController.advanceToNextRound(current)
+            announcedFinalRound = updated.match.showFinalRoundAnnouncement
+            updated
+        }
+        if (announcedFinalRound) {
+            _feedbackEvents.tryEmit(GameFeedbackEvent.FinalRoundUnlocked)
+        } else {
+            scheduleCpuTurnIfNeeded()
+        }
+    }
+
+    /**
+     * Dismisses the Final Round (+25 pts) announcement banner and resumes play / CPU turn cleanly.
+     */
+    fun dismissFinalRoundAnnouncement() {
+        val current = _gameState.value
+        if (!current.match.showFinalRoundAnnouncement) return
+        _gameState.update {
+            it.copy(match = it.match.copy(showFinalRoundAnnouncement = false))
         }
         scheduleCpuTurnIfNeeded()
     }
@@ -313,7 +347,7 @@ class PenFightGameViewModel(
      */
     private fun scheduleCpuTurnIfNeeded() {
         val snapshot = _gameState.value
-        if (snapshot.isPaused) return
+        if (snapshot.isPaused || snapshot.match.showFinalRoundAnnouncement) return
         if (snapshot.match.mode != GameMode.VS_CPU) return
         if (!snapshot.match.isCpuTurn) return
         if (snapshot.match.phase != MatchPhase.READY_FOR_FLICK) return

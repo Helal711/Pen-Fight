@@ -106,11 +106,12 @@ fun PenFightApp(
     val copy = copyFor(uiState.language)
     val navController = rememberNavController()
 
-    // Keep SoundManager, HapticManager, and TutorialViewModel synchronized with persisted settings
+    // Keep SoundManager, HapticManager, TutorialViewModel, and Leaderboard player name synchronized
     LaunchedEffect(uiState.settings) {
         soundManager.applySettings(uiState.settings.audio)
         hapticManager.setEnabled(uiState.settings.vibrationEnabled)
         tutorialViewModel.syncCompletion(uiState.settings.tutorialCompleted)
+        leaderboardViewModel.updatePlayerName(uiState.settings.playerName)
     }
 
     // Pause BGM cleanly when backgrounded and release audio resources on dispose
@@ -187,7 +188,21 @@ fun PenFightApp(
         }
     }
 
+    var isAdvancingLevel by remember { mutableStateOf(false) }
+    val navigateNextLevel: () -> Unit = {
+        if (!isAdvancingLevel) {
+            isAdvancingLevel = true
+            matchResultViewModel.clearResult()
+            viewModel.prepareNextLevelSession(equippedPenId = equippedPenId)
+            navController.navigate(PenFightRoutes.ROUTE_ARENA_STAGE) {
+                popUpTo(PenFightRoutes.ROUTE_HOME) { inclusive = false }
+                launchSingleTop = true
+            }
+        }
+    }
+
     val navigateToMainMenuFromResult: () -> Unit = {
+        isAdvancingLevel = false
         matchResultViewModel.clearResult()
         navController.popBackStack(PenFightRoutes.ROUTE_HOME, inclusive = false)
     }
@@ -259,6 +274,13 @@ fun PenFightApp(
                         uiState = uiState,
                         copy = copy,
                         equippedPenId = equippedPenId,
+                        onUpdatePlayerName = { newName ->
+                            val saved = viewModel.updatePlayerDisplayName(newName)
+                            if (saved) {
+                                leaderboardViewModel.updatePlayerName(viewModel.uiState.value.playerName)
+                            }
+                            saved
+                        },
                         onOpenModeSheet = viewModel::openModeSheet,
                         onDismissModeSheet = viewModel::dismissModeSheet,
                         onSelectMode = viewModel::selectGameMode,
@@ -300,6 +322,9 @@ fun PenFightApp(
                 }
 
                 composable(PenFightRoutes.ROUTE_ARENA_STAGE) {
+                    LaunchedEffect(uiState.matchSessionNonce) {
+                        isAdvancingLevel = false
+                    }
                     ArenaStageScreen(
                         copy = copy,
                         showCanvasGrid = uiState.showCanvasGrid,
@@ -312,6 +337,7 @@ fun PenFightApp(
                                 claimWalletReward = viewModel::claimMatchReward
                             )
                             if (finalized != null) {
+                                viewModel.recordMatchPoints(finalized.matchId, finalized.player1Score)
                                 leaderboardViewModel.recordCompletedMatch(finalized)
                             }
                         },
@@ -326,7 +352,7 @@ fun PenFightApp(
                             result = result,
                             copy = copy,
                             reduceMotion = uiState.reduceMotion,
-                            onPlayAgain = navigatePlayAgain,
+                            onNextLevel = navigateNextLevel,
                             onOpenShop = {
                                 navController.navigate(PenFightRoutes.ROUTE_SHOP) {
                                     launchSingleTop = true

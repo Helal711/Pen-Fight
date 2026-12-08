@@ -2,6 +2,7 @@ package com.example.leaderboard
 
 import com.example.game.PlayerSlot
 import com.example.game.result.MatchResult
+import com.example.settings.PlayerNameValidator
 import com.example.ui.viewmodel.GameMode
 
 /**
@@ -182,7 +183,9 @@ class LeaderboardRepository(
     ): List<LeaderboardRowEntry> {
         if (stats.totalVsCpuMatches == 0) return emptyList()
 
-        val displayPlayerName = stats.latestHumanPlayerName.ifBlank { fallbackPlayerName }
+        val displayPlayerName = fallbackPlayerName.ifBlank {
+            stats.latestHumanPlayerName.ifBlank { DEFAULT_PLAYER_NAME }
+        }
         val unranked = mutableListOf<LeaderboardRowEntry>()
         unranked.add(
             LeaderboardRowEntry(
@@ -221,8 +224,10 @@ class LeaderboardRepository(
 
         val humanWins = vsCpuRecords.count { it.isVsCpuHumanWin }
         val humanLosses = vsCpuRecords.count { it.isVsCpuHumanLoss }
-        val latestHumanName = vsCpuRecords.lastOrNull()?.player1Name?.ifBlank { currentPlayerName }
-            ?: currentPlayerName
+        val latestHumanName = currentPlayerName.ifBlank {
+            vsCpuRecords.lastOrNull()?.player1Name?.ifBlank { DEFAULT_PLAYER_NAME }
+                ?: DEFAULT_PLAYER_NAME
+        }
 
         val unranked = mutableListOf<LeaderboardRowEntry>()
         unranked.add(
@@ -348,7 +353,7 @@ class LeaderboardRepository(
     companion object {
         const val WEEKLY_WINDOW_MILLIS: Long = 7L * 24L * 60L * 60L * 1000L
         const val CURRENT_PLAYER_ID: String = "local_current_player"
-        private const val DEFAULT_PLAYER_NAME = "Desk Champ"
+        private const val DEFAULT_PLAYER_NAME = PlayerNameValidator.DEFAULT_PLAYER_NAME
         private const val DEFAULT_OPPONENT_NAME = "CPU Rival"
     }
 }

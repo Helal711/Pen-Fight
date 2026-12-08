@@ -73,5 +73,24 @@ data class CpuDifficultyProfile(
                 aimAnimationDurationMs = 600L
             )
         }
+
+        /**
+         * Applies subtle, fair skill progression for higher levels (Level 4+)
+         * while preserving identical physics and FlickController speed caps.
+         */
+        fun forDifficultyAndLevel(
+            difficulty: CpuDifficulty,
+            levelNumber: Int
+        ): CpuDifficultyProfile {
+            val base = forDifficulty(difficulty)
+            val extraLevels = (levelNumber - 3).coerceIn(0, 6)
+            if (extraLevels == 0) return base
+            return base.copy(
+                aimJitterMaxDegrees = (base.aimJitterMaxDegrees - extraLevels * 0.25f).coerceAtLeast(1.6f),
+                powerJitterRange = (base.powerJitterRange - extraLevels * 0.004f).coerceAtLeast(0.018f),
+                knockoutWeight = base.knockoutWeight + extraLevels * 0.08f,
+                edgeSafetyWeight = base.edgeSafetyWeight + extraLevels * 0.05f
+            )
+        }
     }
 }

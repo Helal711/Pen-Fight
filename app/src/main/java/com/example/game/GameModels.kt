@@ -93,7 +93,8 @@ data class PlayerState(
     val slot: PlayerSlot,
     val name: String,
     val isCpu: Boolean = false,
-    val roundsWon: Int = 0
+    val roundsWon: Int = 0,
+    val score: Int = 0
 )
 
 enum class MatchPhase {
@@ -149,15 +150,16 @@ enum class RoundOutcomeType {
 enum class RoundEndReason {
     OPPONENT_KNOCKED_OFF,
     SELF_FALL,
-    BOTH_FELL_DRAW,
-    TURN_LIMIT_CLOSER_TO_CENTER
+    BOTH_FELL_DRAW
 }
 
 data class RoundResult(
     val roundNumber: Int,
     val outcome: RoundOutcomeType,
     val winnerName: String?,
-    val reason: RoundEndReason
+    val reason: RoundEndReason,
+    val pointsAwarded: Int = 0,
+    val isFinalRound: Boolean = false
 )
 
 enum class PauseConfirmation {
@@ -170,6 +172,7 @@ data class MatchState(
     val matchId: String = UUID.randomUUID().toString(),
     val mode: GameMode = GameMode.TWO_PLAYER,
     val cpuDifficulty: CpuDifficulty? = null,
+    val levelNumber: Int = 1,
     val player1: PlayerState = PlayerState(PlayerSlot.PLAYER_1, "Player 1"),
     val player2: PlayerState = PlayerState(PlayerSlot.PLAYER_2, "Player 2"),
     val currentTurn: PlayerSlot = PlayerSlot.PLAYER_1,
@@ -179,6 +182,8 @@ data class MatchState(
     val phase: MatchPhase = MatchPhase.READY_FOR_FLICK,
     val lastRoundResult: RoundResult? = null,
     val roundHistory: List<RoundResult> = emptyList(),
+    val scoredRoundNumbers: Set<Int> = emptySet(),
+    val showFinalRoundAnnouncement: Boolean = false,
     val matchWinner: PlayerSlot? = null,
     val turnChangeVersion: Int = 0,
     val player1PenId: String = PenCatalog.CLASSIC_BALL_PEN_ID,
@@ -192,6 +197,12 @@ data class MatchState(
 
     val isMatchActive: Boolean
         get() = phase != MatchPhase.MATCH_OVER
+
+    val isFinalRound: Boolean
+        get() = currentRound >= RoundController.FINAL_ROUND_NUMBER
+
+    val regularRoundsCompleted: Int
+        get() = scoredRoundNumbers.count { it <= RoundController.REGULAR_ROUNDS_COUNT }
 }
 
 enum class CpuTurnStage {

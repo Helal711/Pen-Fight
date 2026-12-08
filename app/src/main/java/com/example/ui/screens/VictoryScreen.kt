@@ -20,9 +20,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -65,7 +65,7 @@ fun VictoryScreen(
     result: MatchResult,
     copy: PenFightCopy,
     reduceMotion: Boolean,
-    onPlayAgain: () -> Unit,
+    onNextLevel: () -> Unit,
     onOpenShop: () -> Unit,
     onMainMenu: () -> Unit,
     modifier: Modifier = Modifier
@@ -153,11 +153,11 @@ fun VictoryScreen(
                     reduceMotion = reduceMotion
                 )
 
-                // Notebook paper result card: winner, score, round-by-round breakdown
+                // Notebook paper result card: winner, points score, level & round-by-round breakdown
                 PaperCard(
                     style = PaperCardStyle.NotebookLined,
                     title = result.winnerName,
-                    subtitle = copy.winnerLabel,
+                    subtitle = "${copy.winnerLabel} • ${String.format(copy.levelBadgeFormat, result.levelNumber)}",
                     badgeText = "${result.player1Score} — ${result.player2Score}",
                     badgeColor = colors.penOrangeDark,
                     leadingIcon = Icons.Rounded.EmojiEvents,
@@ -233,17 +233,18 @@ fun VictoryScreen(
                     copy = copy
                 )
 
-                // Functional action buttons: PLAY AGAIN, SHOP, MAIN MENU
+                // Functional action buttons: NEXT LEVEL (primary), SHOP, MAIN MENU
+                val nextLevelNumber = result.levelNumber + 1
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(PenFightTokens.Spacing.sm)
                 ) {
                     PenFightButton(
-                        text = copy.playAgainButton,
-                        onClick = onPlayAgain,
+                        text = String.format(copy.nextLevelButtonFormat, nextLevelNumber),
+                        onClick = onNextLevel,
                         variant = PenFightButtonVariant.PrimaryOrange,
-                        leadingIcon = Icons.Rounded.Refresh,
-                        testTag = "victory_play_again_button"
+                        leadingIcon = Icons.AutoMirrored.Rounded.ArrowForward,
+                        testTag = "victory_next_level_button"
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth(),

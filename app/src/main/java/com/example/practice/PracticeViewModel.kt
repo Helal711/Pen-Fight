@@ -31,7 +31,8 @@ enum class PracticeFeedbackStage {
 
 sealed interface PracticeAudioEvent {
     data object Flicked : PracticeAudioEvent
-    data object Collided : PracticeAudioEvent
+    data class Collided(val isStrong: Boolean = false) : PracticeAudioEvent
+    data object DeskBoundary : PracticeAudioEvent
     data object FellOff : PracticeAudioEvent
 }
 
@@ -167,7 +168,10 @@ class PracticeViewModel : ViewModel() {
 
         if (step.hadCollision) {
             hitTargetThisShot = true
-            _events.tryEmit(PracticeAudioEvent.Collided)
+            _events.tryEmit(PracticeAudioEvent.Collided(isStrong = step.isStrongCollision))
+        }
+        if (step.hitDeskBoundary) {
+            _events.tryEmit(PracticeAudioEvent.DeskBoundary)
         }
         if (step.pen1FellNow || step.pen2FellNow) {
             _events.tryEmit(PracticeAudioEvent.FellOff)

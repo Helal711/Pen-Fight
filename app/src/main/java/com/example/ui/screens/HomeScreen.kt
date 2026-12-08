@@ -15,29 +15,46 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Leaderboard
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import com.example.R
+import com.example.settings.PlayerNameValidator
+import com.example.shop.PenCatalog
 import com.example.ui.components.CompactMenuTileButton
 import com.example.ui.components.HeroDeskPensShowcase
 import com.example.ui.components.ModeSelectionBottomSheet
+import com.example.ui.components.PaperCard
+import com.example.ui.components.PaperCardStyle
 import com.example.ui.components.PenFightButton
 import com.example.ui.components.PenFightButtonVariant
 import com.example.ui.components.TopPlayerHudBar
@@ -45,15 +62,15 @@ import com.example.ui.layout.PortraitGameLayout
 import com.example.ui.localization.PenFightCopy
 import com.example.ui.theme.PenFightThemeDefaults
 import com.example.ui.theme.PenFightTokens
-import com.example.shop.PenCatalog
 import com.example.ui.viewmodel.CpuDifficulty
 import com.example.ui.viewmodel.GameMode
 import com.example.ui.viewmodel.PenFightUiState
 
 /**
- * Main Menu screen featuring top player profile & coin wallet,
+ * Main Menu screen featuring top editable player profile & coin wallet,
  * PEN FIGHT branding with Bengali tagline, classroom desk two-pen showcase,
- * primary PLAY & SHOP buttons, compact secondary actions, and Mode Selection bottom sheet.
+ * primary PLAY & SHOP buttons, compact secondary actions, Edit Player Name dialog,
+ * and Mode Selection bottom sheet.
  */
 @Composable
 fun HomeScreen(
@@ -71,9 +88,11 @@ fun HomeScreen(
     onOpenSettings: () -> Unit,
     onOpenLeaderboard: () -> Unit,
     modifier: Modifier = Modifier,
-    equippedPenId: String = PenCatalog.CLASSIC_BALL_PEN_ID
+    equippedPenId: String = PenCatalog.CLASSIC_BALL_PEN_ID,
+    onUpdatePlayerName: (String) -> Boolean = { false }
 ) {
     val colors = PenFightThemeDefaults.extendedColors
+    var showEditNameDialog by remember { mutableStateOf(false) }
 
     PortraitGameLayout(modifier = modifier) {
         Column(
@@ -84,11 +103,13 @@ fun HomeScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            // A. Top Player Information (Avatar + Name left, Gold Coin Wallet right)
+            // A. Top Player Information (Editable Avatar + Name + Level left, Gold Coin Wallet right)
+            val levelText = String.format(copy.levelBadgeFormat, uiState.currentLevel)
             TopPlayerHudBar(
                 playerName = uiState.playerName,
-                playerSubtitle = copy.playerLabel,
-                coinBalance = uiState.coinBalance
+                playerSubtitle = "$levelText • ${copy.tapToEditNameHint}",
+                coinBalance = uiState.coinBalance,
+                onEditPlayerName = { showEditNameDialog = true }
             )
 
             Spacer(modifier = Modifier.height(PenFightTokens.Spacing.md))
@@ -218,6 +239,22 @@ fun HomeScreen(
         }
     }
 
+    // Editable Player Display Name Dialog (supports English & Bengali, max 16 chars)
+    if (showEditNameDialog) {
+        EditPlayerNameDialog(
+            initialName = uiState.playerName,
+            copy = copy,
+            onDismiss = { showEditNameDialog = false },
+            onSave = { candidate ->
+                val saved = onUpdatePlayerName(candidate)
+                if (saved) {
+                    showEditNameDialog = false
+                }
+                saved
+            }
+        )
+    }
+
     // Mode Selection Modal Bottom Sheet
     if (uiState.isModeSheetOpen) {
         ModeSelectionBottomSheet(
@@ -230,5 +267,110 @@ fun HomeScreen(
             onPlayer2Change = onPlayer2Change,
             onStartGame = onStartGame
         )
+    }
+}
+
+@Composable
+private fun EditPlayerNameDialog(
+    initialName: String,
+    copy: PenFightCopy,
+    onDismiss: () -> Unit,
+    onSave: (String) -> Boolean
+) {
+    val colors = PenFightThemeDefaults.extendedColors
+    var draftName by remember(initialName) { mutableStateOf(initialName.take(PlayerNameValidator.MAX_LENGTH)) }
+    var showError by remember { mutableStateOf(false) }
+
+    val attemptSave = {
+        val valid = onSave(draftName)
+        if (!valid) {
+            showError = true
+        }
+    }
+
+    Dialog(onDismissRequest = onDismiss) {
+        PaperCard(
+            style = PaperCardStyle.BeigeElevated,
+            title = copy.editPlayerNameTitle,
+            subtitle = copy.editPlayerNameSubtitle,
+            leadingIcon = Icons.Rounded.Edit,
+            testTag = "edit_player_name_dialog"
+        ) {
+            OutlinedTextField(
+                value = draftName,
+                onValueChange = { updated ->
+                    draftName = updated.take(PlayerNameValidator.MAX_LENGTH)
+                    if (showError && draftName.trim().isNotEmpty()) {
+                        showError = false
+                    }
+                },
+                label = { Text(copy.editPlayerNameLabel) },
+                placeholder = { Text(copy.editPlayerNamePlaceholder) },
+                singleLine = true,
+                isError = showError,
+                supportingText = {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = if (showError) copy.editPlayerNameEmptyError else "",
+                            color = colors.validationError,
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                        Text(
+                            text = "${draftName.length}/${PlayerNameValidator.MAX_LENGTH}",
+                            color = colors.inkSecondary,
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
+                },
+                keyboardOptions = KeyboardOptions(
+                    capitalization = KeyboardCapitalization.Words,
+                    imeAction = ImeAction.Done
+                ),
+                keyboardActions = KeyboardActions(onDone = { attemptSave() }),
+                shape = RoundedCornerShape(PenFightTokens.Radius.md),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = colors.penBlue,
+                    unfocusedBorderColor = colors.paperBorder,
+                    errorBorderColor = colors.validationError,
+                    focusedContainerColor = colors.paperCream,
+                    unfocusedContainerColor = colors.paperBeige.copy(alpha = 0.65f),
+                    errorContainerColor = colors.validationErrorSoft,
+                    focusedLabelColor = colors.penBlue,
+                    unfocusedLabelColor = colors.inkSecondary,
+                    focusedTextColor = colors.inkPrimary,
+                    unfocusedTextColor = colors.inkPrimary
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("edit_name_input")
+            )
+
+            Spacer(modifier = Modifier.height(PenFightTokens.Spacing.xs))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(PenFightTokens.Spacing.sm)
+            ) {
+                PenFightButton(
+                    text = copy.cancelButton,
+                    onClick = onDismiss,
+                    variant = PenFightButtonVariant.PaperSecondary,
+                    fullWidth = false,
+                    modifier = Modifier.weight(1f),
+                    testTag = "edit_name_cancel_button"
+                )
+                PenFightButton(
+                    text = copy.saveButton,
+                    onClick = attemptSave,
+                    variant = PenFightButtonVariant.PrimaryOrange,
+                    fullWidth = false,
+                    modifier = Modifier.weight(1f),
+                    testTag = "edit_name_save_button"
+                )
+            }
+        }
     }
 }

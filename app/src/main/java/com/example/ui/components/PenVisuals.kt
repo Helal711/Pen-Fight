@@ -74,6 +74,37 @@ import kotlin.math.roundToInt
  * [PenAppearance.construction] (natural plastic, clear acrylic, silicone grip, brushed metal,
  * woven carbon fiber, polished resin, and realistic clips/tips/nibs — zero cartoon glow).
  */
+/**
+ * Exact center-pivot bitmap layout bounds for spinning and static pens.
+ * Rounds width and height to even pixels so [dstOffset] places the bitmap's exact geometric center
+ * at (0, 0) under rotation with zero sub-pixel pivot drift and preserved original aspect ratio.
+ */
+data class CenteredBitmapBounds(
+    val dstOffset: IntOffset,
+    val dstSize: IntSize
+)
+
+object PenRenderGeometry {
+    fun computeCenteredBitmapBounds(
+        lengthPx: Float,
+        bitmapWidthPx: Int,
+        bitmapHeightPx: Int,
+        horizontalFillRatio: Float = StationeryAssetLoader.NORMALIZED_PEN_HORIZONTAL_FILL
+    ): CenteredBitmapBounds {
+        val safeW = bitmapWidthPx.coerceAtLeast(1).toFloat()
+        val safeH = bitmapHeightPx.coerceAtLeast(1).toFloat()
+        val aspect = safeH / safeW
+        val rawW = (lengthPx / horizontalFillRatio.coerceAtLeast(0.1f)).roundToInt().coerceAtLeast(2)
+        val evenW = if (rawW % 2 == 0) rawW else rawW + 1
+        val rawH = (evenW * aspect).roundToInt().coerceAtLeast(2)
+        val evenH = if (rawH % 2 == 0) rawH else rawH + 1
+        return CenteredBitmapBounds(
+            dstOffset = IntOffset(-evenW / 2, -evenH / 2),
+            dstSize = IntSize(evenW, evenH)
+        )
+    }
+}
+
 fun DrawScope.drawCatalogPen(
     centerX: Float,
     centerY: Float,
@@ -87,31 +118,38 @@ fun DrawScope.drawCatalogPen(
     productBitmap: ImageBitmap? = null
 ) {
     if (productBitmap != null) {
+        val halfLen = lengthPx * 0.5f
+        val halfThick = thicknessPx * 0.5f
+
+        // 1. Overhead-lit tabletop cast shadow translated in screen space so the light direction stays
+        // steady on the desk while the pen rotates freely around its own exact center above it.
+        withTransform({
+            translate(left = centerX + shadowOffsetPx * 0.22f, top = centerY + shadowOffsetPx)
+            rotate(degrees = angleDeg, pivot = Offset.Zero)
+        }) {
+            drawRoundRect(
+                color = shadowColor.copy(alpha = 0.24f * alpha),
+                topLeft = Offset(-halfLen * 0.94f, -halfThick * 0.58f),
+                size = Size(lengthPx * 0.88f, thicknessPx * 0.72f),
+                cornerRadius = CornerRadius(halfThick, halfThick)
+            )
+        }
+
+        // 2. Rotate the actual pen bitmap around its exact geometric center (centerX, centerY)
+        // preserving original proportions and aspect ratio without stretching or distortion.
+        val bounds = PenRenderGeometry.computeCenteredBitmapBounds(
+            lengthPx = lengthPx,
+            bitmapWidthPx = productBitmap.width,
+            bitmapHeightPx = productBitmap.height
+        )
         withTransform({
             translate(left = centerX, top = centerY)
             rotate(degrees = angleDeg, pivot = Offset.Zero)
         }) {
-            val halfLen = lengthPx * 0.5f
-            val halfThick = thicknessPx * 0.5f
-            // Natural cast tabletop shadow aligned to physics length (never alters collision geometry)
-            drawRoundRect(
-                color = shadowColor.copy(alpha = 0.24f * alpha),
-                topLeft = Offset(-halfLen * 0.96f + 2f, -halfThick * 0.62f + shadowOffsetPx),
-                size = Size(lengthPx * 0.92f, thicknessPx * 0.74f),
-                cornerRadius = CornerRadius(halfThick, halfThick)
-            )
-            // Compensate for the uniform transparent PNG canvas margin so actual tip-to-tail matches lengthPx 1:1
-            val aspect = productBitmap.height.toFloat() / productBitmap.width.coerceAtLeast(1).toFloat()
-            val drawW = (lengthPx / StationeryAssetLoader.NORMALIZED_PEN_HORIZONTAL_FILL)
-                .roundToInt()
-                .coerceAtLeast(1)
-            val drawH = (drawW * aspect)
-                .roundToInt()
-                .coerceAtLeast(1)
             drawImage(
                 image = productBitmap,
-                dstOffset = IntOffset(-drawW / 2, -drawH / 2),
-                dstSize = IntSize(drawW, drawH),
+                dstOffset = bounds.dstOffset,
+                dstSize = bounds.dstSize,
                 alpha = alpha,
                 filterQuality = FilterQuality.High
             )
@@ -148,17 +186,23 @@ fun DrawScope.drawCatalogPen(
     val collarW = (effectiveThickness * 0.19f).coerceAtLeast(2f)
     val fineStroke = (effectiveThickness * 0.055f).coerceAtLeast(1f)
 
+    // 1. Natural soft contact shadow directly beneath the pen in screen space (steady overhead light)
+    withTransform({
+        translate(left = centerX + shadowOffsetPx * 0.22f, top = centerY + shadowOffsetPx)
+        rotate(degrees = angleDeg, pivot = Offset.Zero)
+    }) {
+        drawRoundRect(
+            color = shadowColor.copy(alpha = (if (isTransparent) 0.18f else 0.28f) * alpha),
+            topLeft = Offset(-halfLen * 0.94f, -halfThick * 0.78f),
+            size = Size(lengthPx * 0.90f, effectiveThickness * 0.88f),
+            cornerRadius = CornerRadius(halfThick, halfThick)
+        )
+    }
+
     withTransform({
         translate(left = centerX, top = centerY)
         rotate(degrees = angleDeg, pivot = Offset.Zero)
     }) {
-        // 1. Natural soft contact shadow directly beneath the pen on the tabletop
-        drawRoundRect(
-            color = shadowColor.copy(alpha = (if (isTransparent) 0.18f else 0.28f) * alpha),
-            topLeft = Offset(-halfLen + 2f, -halfThick * 0.82f + shadowOffsetPx),
-            size = Size(lengthPx * 0.92f, effectiveThickness * 0.92f),
-            cornerRadius = CornerRadius(halfThick, halfThick)
-        )
 
         // 2. Tail end plug / knock-top click button / rounded finial
         drawTailHardware(

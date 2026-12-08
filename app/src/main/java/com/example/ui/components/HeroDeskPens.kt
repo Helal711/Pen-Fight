@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -88,29 +89,49 @@ fun TopPlayerHudBar(
     playerName: String,
     playerSubtitle: String,
     coinBalance: Int,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onEditPlayerName: (() -> Unit)? = null
 ) {
     val colors = PenFightThemeDefaults.extendedColors
+    val soundPlayer = LocalSoundPlayer.current
+    val hapticPlayer = LocalHapticPlayer.current
+    val editCd = stringResource(id = R.string.cd_edit_player_name)
+    val pillShape = RoundedCornerShape(PenFightTokens.Radius.pill)
 
     Row(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Player Avatar + Name pill
+        // Player Avatar + Editable Name pill (accessible >= 48dp touch target)
         Surface(
-            shape = RoundedCornerShape(PenFightTokens.Radius.pill),
+            shape = pillShape,
             color = colors.paperHudBackdrop,
             border = BorderStroke(1.5.dp, colors.paperBorder),
             shadowElevation = PenFightTokens.Elevation.button,
             modifier = Modifier
                 .weight(1f, fill = false)
-                .testTag("player_profile_badge")
+                .heightIn(min = PenFightTokens.Size.minTouchTarget)
+                .clip(pillShape)
+                .then(
+                    if (onEditPlayerName != null) {
+                        Modifier
+                            .clickable(role = Role.Button) {
+                                soundPlayer.playSfx(SoundEffect.BUTTON_TAP)
+                                hapticPlayer.trigger(HapticCue.BUTTON_TAP)
+                                onEditPlayerName()
+                            }
+                            .semantics { contentDescription = "$editCd: $playerName" }
+                            .testTag("edit_player_name_button")
+                    } else {
+                        Modifier.testTag("player_profile_badge")
+                    }
+                )
         ) {
             Row(
                 modifier = Modifier.padding(
                     start = 6.dp,
-                    end = 14.dp,
+                    end = 12.dp,
                     top = 5.dp,
                     bottom = 5.dp
                 ),
@@ -136,13 +157,14 @@ fun TopPlayerHudBar(
                     )
                 }
                 Spacer(modifier = Modifier.width(10.dp))
-                Column {
+                Column(modifier = Modifier.weight(1f, fill = false)) {
                     Text(
                         text = playerName,
                         style = MaterialTheme.typography.titleSmall,
                         color = colors.inkPrimary,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("home_player_name_text")
                     )
                     Text(
                         text = playerSubtitle,
@@ -151,6 +173,23 @@ fun TopPlayerHudBar(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                }
+                if (onEditPlayerName != null) {
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(26.dp)
+                            .clip(CircleShape)
+                            .background(colors.penBlueSoft),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Edit,
+                            contentDescription = null,
+                            tint = colors.penBlueDark,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
                 }
             }
         }

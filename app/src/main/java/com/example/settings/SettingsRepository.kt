@@ -1,7 +1,29 @@
 package com.example.settings
 
 import android.content.Context
+import com.example.game.LevelProgression
 import com.example.ui.viewmodel.AppLanguage
+
+/**
+ * Validation & normalization rules for the editable player display name.
+ * Supports English and Bengali (and general Unicode) characters, trims outer whitespace,
+ * rejects empty/blank names, and enforces the 16-character maximum limit.
+ */
+object PlayerNameValidator {
+    const val DEFAULT_PLAYER_NAME = "Player 1"
+    const val MAX_LENGTH = 16
+
+    fun normalizeOrNull(raw: String): String? {
+        val trimmed = raw.trim().replace(Regex("\\s+"), " ")
+        if (trimmed.isEmpty()) return null
+        return trimmed.take(MAX_LENGTH)
+    }
+
+    fun sanitizeOrDefault(raw: String?): String {
+        if (raw == null) return DEFAULT_PLAYER_NAME
+        return normalizeOrNull(raw) ?: DEFAULT_PLAYER_NAME
+    }
+}
 
 /**
  * Separate local audio configuration for Background Music and Sound Effects.
@@ -19,8 +41,9 @@ data class AudioSettings(
 }
 
 /**
- * Single source-of-truth local application settings model covering audio, vibration,
- * language, accessibility, arena grid, and first-run tutorial completion.
+ * Single source-of-truth local application settings & progression model covering audio,
+ * vibration, language, accessibility, arena grid, tutorial completion, editable player name,
+ * and persistent level/score progression.
  */
 data class AppSettings(
     val audio: AudioSettings = AudioSettings(),
@@ -28,9 +51,23 @@ data class AppSettings(
     val language: AppLanguage = AppLanguage.ENGLISH,
     val reduceMotion: Boolean = false,
     val showCanvasGrid: Boolean = true,
-    val tutorialCompleted: Boolean = false
+    val tutorialCompleted: Boolean = false,
+    val playerName: String = PlayerNameValidator.DEFAULT_PLAYER_NAME,
+    val currentLevel: Int = LevelProgression.INITIAL_LEVEL,
+    val highestLevelReached: Int = LevelProgression.INITIAL_LEVEL,
+    val totalPointsEarned: Int = 0
 ) {
-    fun sanitized(): AppSettings = copy(audio = audio.sanitized())
+    fun sanitized(): AppSettings {
+        val safeLevel = currentLevel.coerceAtLeast(LevelProgression.INITIAL_LEVEL)
+        val safeHighest = highestLevelReached.coerceAtLeast(safeLevel)
+        return copy(
+            audio = audio.sanitized(),
+            playerName = PlayerNameValidator.sanitizeOrDefault(playerName),
+            currentLevel = safeLevel,
+            highestLevelReached = safeHighest,
+            totalPointsEarned = totalPointsEarned.coerceAtLeast(0)
+        )
+    }
 }
 
 interface SettingsPersistence {
@@ -69,6 +106,14 @@ class SharedPreferencesSettingsPersistence(
         val tutorialCompleted = prefs.getBoolean(KEY_TUTORIAL_COMPLETED, false)
         val languageName = prefs.getString(KEY_LANGUAGE, AppLanguage.ENGLISH.name)
         val language = AppLanguage.entries.firstOrNull { it.name == languageName } ?: AppLanguage.ENGLISH
+        val playerName = PlayerNameValidator.sanitizeOrDefault(
+            prefs.getString(KEY_PLAYER_NAME, PlayerNameValidator.DEFAULT_PLAYER_NAME)
+        )
+        val currentLevel = prefs.getInt(KEY_CURRENT_LEVEL, LevelProgression.INITIAL_LEVEL)
+            .coerceAtLeast(LevelProgression.INITIAL_LEVEL)
+        val highestLevel = prefs.getInt(KEY_HIGHEST_LEVEL, currentLevel)
+            .coerceAtLeast(currentLevel)
+        val totalPoints = prefs.getInt(KEY_TOTAL_POINTS_EARNED, 0).coerceAtLeast(0)
 
         return AppSettings(
             audio = AudioSettings(
@@ -81,7 +126,11 @@ class SharedPreferencesSettingsPersistence(
             language = language,
             reduceMotion = reduceMotion,
             showCanvasGrid = showCanvasGrid,
-            tutorialCompleted = tutorialCompleted
+            tutorialCompleted = tutorialCompleted,
+            playerName = playerName,
+            currentLevel = currentLevel,
+            highestLevelReached = highestLevel,
+            totalPointsEarned = totalPoints
         ).sanitized()
     }
 
@@ -97,6 +146,10 @@ class SharedPreferencesSettingsPersistence(
             .putBoolean(KEY_REDUCE_MOTION, safe.reduceMotion)
             .putBoolean(KEY_SHOW_CANVAS_GRID, safe.showCanvasGrid)
             .putBoolean(KEY_TUTORIAL_COMPLETED, safe.tutorialCompleted)
+            .putString(KEY_PLAYER_NAME, safe.playerName)
+            .putInt(KEY_CURRENT_LEVEL, safe.currentLevel)
+            .putInt(KEY_HIGHEST_LEVEL, safe.highestLevelReached)
+            .putInt(KEY_TOTAL_POINTS_EARNED, safe.totalPointsEarned)
             .apply()
     }
 
@@ -111,11 +164,15 @@ class SharedPreferencesSettingsPersistence(
         private const val KEY_REDUCE_MOTION = "reduce_motion"
         private const val KEY_SHOW_CANVAS_GRID = "show_canvas_grid"
         private const val KEY_TUTORIAL_COMPLETED = "tutorial_completed"
+        private const val KEY_PLAYER_NAME = "player_display_name"
+        private const val KEY_CURRENT_LEVEL = "current_level"
+        private const val KEY_HIGHEST_LEVEL = "highest_level_reached"
+        private const val KEY_TOTAL_POINTS_EARNED = "total_points_earned"
     }
 }
 
 /**
- * Single centralized repository managing all locally persisted settings to avoid duplicate stores.
+ * Single centralized repository managing all locally persisted settings & progression to avoid duplicate stores.
  */
 class SettingsRepository(
     private var persistence: SettingsPersistence = InMemorySettingsPersistence()
@@ -163,4 +220,35 @@ class SettingsRepository(
 
     fun setTutorialCompleted(completed: Boolean): AppSettings =
         update { it.copy(tutorialCompleted = completed) }
+
+    /**
+     * Validates and persists a new player display name.
+     * Returns null without modifying state when [rawName] is empty or whitespace-only.
+     */
+    fun setPlayerName(rawName: String): AppSettings? {
+        val normalized = PlayerNameValidator.normalizeOrNull(rawName) ?: return null
+        return update { it.copy(playerName = normalized) }
+    }
+
+    fun advanceToNextLevel(): AppSettings = update {
+        val nextLevel = it.currentLevel + 1
+        it.copy(
+            currentLevel = nextLevel,
+            highestLevelReached = maxOf(it.highestLevelReached, nextLevel)
+        )
+    }
+
+    fun setCurrentLevel(level: Int): AppSettings = update {
+        val safeLevel = level.coerceAtLeast(LevelProgression.INITIAL_LEVEL)
+        it.copy(
+            currentLevel = safeLevel,
+            highestLevelReached = maxOf(it.highestLevelReached, safeLevel)
+        )
+    }
+
+    fun addEarnedPoints(points: Int): AppSettings {
+        val delta = points.coerceAtLeast(0)
+        if (delta == 0) return cached
+        return update { it.copy(totalPointsEarned = it.totalPointsEarned + delta) }
+    }
 }

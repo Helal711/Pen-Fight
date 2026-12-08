@@ -80,13 +80,14 @@ import kotlin.math.roundToInt
 
 /**
  * Compact Player Info Card displaying player name, pen accent color,
- * Best-of-3 round win pips, and active-turn highlight border.
+ * live round-scoring points badge (+10 / +25 pts), and active-turn highlight border.
  */
 @Composable
 fun PlayerArenaCard(
     player: PlayerState,
     isActiveTurn: Boolean,
     accentColor: Color,
+    copy: PenFightCopy,
     testTag: String,
     modifier: Modifier = Modifier
 ) {
@@ -103,13 +104,13 @@ fun PlayerArenaCard(
         modifier = modifier.testTag(testTag)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Box(
                 modifier = Modifier
-                    .size(14.dp)
+                    .size(13.dp)
                     .clip(CircleShape)
                     .background(accentColor)
                     .border(
@@ -127,37 +128,72 @@ fun PlayerArenaCard(
                     overflow = TextOverflow.Ellipsis
                 )
                 Spacer(modifier = Modifier.height(2.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    repeat(RoundController.ROUNDS_TO_WIN_MATCH) { pipIndex ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    repeat(RoundController.TOTAL_ROUNDS_PER_MATCH) { pipIndex ->
                         val won = pipIndex < player.roundsWon
+                        val isFinalPip = pipIndex == RoundController.TOTAL_ROUNDS_PER_MATCH - 1
                         Box(
                             modifier = Modifier
-                                .size(10.dp)
+                                .size(if (isFinalPip) 10.dp else 8.dp)
                                 .clip(CircleShape)
-                                .background(if (won) accentColor else colors.paperBeigeDeep)
-                                .border(1.dp, accentColor.copy(alpha = 0.65f), CircleShape)
+                                .background(
+                                    when {
+                                        won && isFinalPip -> colors.coinGold
+                                        won -> accentColor
+                                        else -> colors.paperBeigeDeep
+                                    }
+                                )
+                                .border(
+                                    1.dp,
+                                    if (isFinalPip) colors.coinGoldDark else accentColor.copy(alpha = 0.65f),
+                                    CircleShape
+                                )
                         )
                     }
                 }
+            }
+            // Prominent gameplay points score badge (strictly separate from coins)
+            Surface(
+                shape = RoundedCornerShape(PenFightTokens.Radius.pill),
+                color = accentColor.copy(alpha = 0.14f),
+                border = BorderStroke(1.dp, accentColor.copy(alpha = 0.55f))
+            ) {
+                Text(
+                    text = String.format(copy.pointsShortFormat, player.score),
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    color = accentColor,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                        .testTag("${testTag}_score")
+                )
             }
         }
     }
 }
 
 /**
- * Centered Round Tracker pill (e.g. "Round 1 • Best of 3").
+ * Centered Round & Level Tracker pill showing Round 1/3..3/3 (+10 pts) or FINAL ROUND (+25 PTS).
  */
 @Composable
 fun RoundTrackerPill(
     roundNumber: Int,
+    levelNumber: Int,
     copy: PenFightCopy,
     modifier: Modifier = Modifier
 ) {
     val colors = PenFightThemeDefaults.extendedColors
+    val isFinalRound = roundNumber >= RoundController.FINAL_ROUND_NUMBER
+    val borderColor = if (isFinalRound) colors.coinGoldDark else colors.paperBorder
+    val bgColor = if (isFinalRound) colors.coinGoldLight.copy(alpha = 0.94f) else colors.paperHudBackdrop
+
     Surface(
         shape = RoundedCornerShape(PenFightTokens.Radius.pill),
-        color = colors.paperHudBackdrop,
-        border = BorderStroke(1.2.dp, colors.paperBorder),
+        color = bgColor,
+        border = BorderStroke(if (isFinalRound) 1.8.dp else 1.2.dp, borderColor),
         shadowElevation = PenFightTokens.Elevation.badge,
         modifier = modifier.testTag("arena_round_tracker")
     ) {
@@ -166,17 +202,134 @@ fun RoundTrackerPill(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
-                text = String.format(copy.roundLabelFormat, roundNumber),
-                style = MaterialTheme.typography.titleSmall,
-                color = colors.inkPrimary,
+                text = if (isFinalRound) {
+                    copy.finalRoundTitle
+                } else {
+                    String.format(copy.roundOfThreeFormat, roundNumber)
+                },
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                color = if (isFinalRound) colors.inkPrimary else colors.inkPrimary,
                 maxLines = 1
             )
             Text(
-                text = copy.bestOfThreeLabel,
+                text = if (isFinalRound) {
+                    "${String.format(copy.levelBadgeFormat, levelNumber)} • ${copy.finalRoundBadge}"
+                } else {
+                    "${String.format(copy.levelBadgeFormat, levelNumber)} • ${copy.regularRoundPointsHint}"
+                },
                 style = MaterialTheme.typography.labelSmall,
-                color = colors.inkSecondary,
+                color = if (isFinalRound) colors.penOrangeDark else colors.inkSecondary,
                 maxLines = 1
             )
+        }
+    }
+}
+
+/**
+ * Prominent Final Round (+25 pts) announcement overlay shown before Round 4 begins.
+ */
+@Composable
+fun FinalRoundAnnouncementOverlay(
+    match: MatchState,
+    copy: PenFightCopy,
+    onStartFinalRound: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = PenFightThemeDefaults.extendedColors
+
+    AnimatedVisibility(
+        visible = match.showFinalRoundAnnouncement,
+        enter = fadeIn() + scaleIn(initialScale = 0.88f, animationSpec = spring(stiffness = Spring.StiffnessMediumLow)),
+        exit = fadeOut() + scaleOut(targetScale = 0.92f),
+        modifier = modifier.fillMaxSize()
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(colors.deskWoodDeep.copy(alpha = 0.64f))
+                .padding(PenFightTokens.Spacing.lg),
+            contentAlignment = Alignment.Center
+        ) {
+            PaperCard(
+                style = PaperCardStyle.NotebookLined,
+                title = copy.finalRoundTitle,
+                badgeText = copy.finalRoundBadge,
+                badgeColor = colors.penOrangeDark,
+                leadingIcon = Icons.Rounded.EmojiEvents,
+                testTag = "final_round_announcement_card"
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(PenFightTokens.Spacing.sm)
+                ) {
+                    Text(
+                        text = copy.finalRoundUnlockedSubtitle,
+                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = colors.inkPrimary,
+                        textAlign = TextAlign.Center
+                    )
+
+                    Surface(
+                        shape = RoundedCornerShape(PenFightTokens.Radius.md),
+                        color = colors.paperBeige,
+                        border = BorderStroke(1.2.dp, colors.coinGoldDark.copy(alpha = 0.65f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(
+                                    text = match.player1.name,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = colors.penBlue,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = String.format(copy.pointsShortFormat, match.player1.score),
+                                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                                    color = colors.inkPrimary
+                                )
+                            }
+                            Text(
+                                text = "—",
+                                style = MaterialTheme.typography.headlineSmall,
+                                color = colors.inkMuted
+                            )
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(
+                                    text = match.player2.name,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = colors.penOrangeDark,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = String.format(copy.pointsShortFormat, match.player2.score),
+                                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                                    color = colors.inkPrimary
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(PenFightTokens.Spacing.xs))
+
+                    PenFightButton(
+                        text = copy.startFinalRoundButton,
+                        onClick = onStartFinalRound,
+                        variant = PenFightButtonVariant.PrimaryOrange,
+                        leadingIcon = Icons.Rounded.PlayArrow,
+                        testTag = "start_final_round_button"
+                    )
+                }
+            }
         }
     }
 }
@@ -540,6 +693,20 @@ fun RoundResultOverlay(
                                 color = accentColor,
                                 textAlign = TextAlign.Center
                             )
+                            if (result.pointsAwarded > 0) {
+                                Surface(
+                                    shape = RoundedCornerShape(PenFightTokens.Radius.pill),
+                                    color = colors.coinGoldLight,
+                                    border = BorderStroke(1.2.dp, colors.coinGoldDark)
+                                ) {
+                                    Text(
+                                        text = String.format(copy.pointsAwardedFormat, result.pointsAwarded),
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = colors.inkPrimary,
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
                         }
 
                         Text(
@@ -549,7 +716,7 @@ fun RoundResultOverlay(
                             textAlign = TextAlign.Center
                         )
 
-                        // Scoreboard summary strip
+                        // Scoreboard summary strip (cumulative gameplay points)
                         Surface(
                             shape = RoundedCornerShape(PenFightTokens.Radius.md),
                             color = colors.paperBeige,
@@ -572,8 +739,8 @@ fun RoundResultOverlay(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = match.player1.roundsWon.toString(),
-                                        style = MaterialTheme.typography.headlineMedium,
+                                        text = String.format(copy.pointsShortFormat, match.player1.score),
+                                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                                         color = colors.inkPrimary
                                     )
                                 }
@@ -591,8 +758,8 @@ fun RoundResultOverlay(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = match.player2.roundsWon.toString(),
-                                        style = MaterialTheme.typography.headlineMedium,
+                                        text = String.format(copy.pointsShortFormat, match.player2.score),
+                                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                                         color = colors.inkPrimary
                                     )
                                 }
@@ -601,6 +768,7 @@ fun RoundResultOverlay(
 
                         Spacer(modifier = Modifier.height(PenFightTokens.Spacing.xs))
 
+                        val unlockingFinalRound = !isDraw && result.roundNumber == RoundController.REGULAR_ROUNDS_COUNT
                         if (isMatchOver) {
                             PenFightButton(
                                 text = copy.playAgainButton,
@@ -618,7 +786,11 @@ fun RoundResultOverlay(
                             )
                         } else {
                             PenFightButton(
-                                text = if (isDraw) copy.replayRoundButton else copy.nextRoundButton,
+                                text = when {
+                                    isDraw -> copy.replayRoundButton
+                                    unlockingFinalRound -> copy.enterFinalRoundButton
+                                    else -> copy.nextRoundButton
+                                },
                                 onClick = onNextRound,
                                 variant = PenFightButtonVariant.PrimaryOrange,
                                 leadingIcon = if (isDraw) Icons.Rounded.Refresh else Icons.Rounded.PlayArrow,

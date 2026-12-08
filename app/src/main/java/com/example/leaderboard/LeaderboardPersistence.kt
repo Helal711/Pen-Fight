@@ -94,7 +94,7 @@ class SharedPreferencesLeaderboardPersistence(
                             timestampMillis = obj.optLong(FIELD_TIMESTAMP, 0L),
                             mode = mode,
                             cpuDifficulty = difficulty,
-                            player1Name = obj.optString(FIELD_P1_NAME, "Desk Champ"),
+                            player1Name = obj.optString(FIELD_P1_NAME, com.example.settings.PlayerNameValidator.DEFAULT_PLAYER_NAME),
                             player2Name = obj.optString(FIELD_P2_NAME, "Rival"),
                             winnerSlot = winnerSlot,
                             player1Score = obj.optInt(FIELD_P1_SCORE, 0).coerceAtLeast(0),

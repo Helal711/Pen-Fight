@@ -14,11 +14,11 @@ object FlickController {
     const val MAX_DRAG_DISTANCE = 250f
     const val MIN_LAUNCH_SPEED = 360f
     const val MAX_LAUNCH_SPEED = 1650f
-    const val FLICK_SPIN_FACTOR = 210f
-    const val MIN_LAUNCH_SPIN_DEG = 52f
-    const val BASE_FLICK_SPIN_DEG = 90f
-    const val MAX_LAUNCH_SPIN_DEG = 260f
-    const val LAUNCH_SPIN_VARIATION_RATIO = 0.14f
+    const val FLICK_SPIN_FACTOR = 260f
+    const val MIN_LAUNCH_SPIN_DEG = 400f
+    const val BASE_FLICK_SPIN_DEG = 680f
+    const val MAX_LAUNCH_SPIN_DEG = 960f
+    const val LAUNCH_SPIN_VARIATION_RATIO = 0.10f
 
     /**
      * Checks whether a touch point in logical coordinates lands on or near the active pen body.
@@ -94,9 +94,9 @@ object FlickController {
     }
 
     /**
-     * Computes a subtle, natural, physics-driven tabletop launch spin (degrees/second)
-     * connected to the flick gesture direction with deterministic micro-variation so
-     * consecutive flicks feel organic without uncontrolled spinning or flaky randomness.
+     * Computes a strong, smooth, physics-driven tabletop launch spin (degrees/second)
+     * so both straight and angled flicks produce multiple clearly visible rotations across
+     * the desk with deterministic organic variation and consistent direction sign.
      */
     fun computeLaunchSpin(pen: PenState, aim: AimState): Float {
         if (!aim.isAiming || !aim.isLaunchable) return 0f
@@ -111,16 +111,14 @@ object FlickController {
             else -> if (aim.launchDirY >= 0f) 1f else -1f
         }
 
-        val powerCurve = 0.35f + 0.65f * aim.powerNormalized
-        val crossComponent = cross * powerCurve * FLICK_SPIN_FACTOR
+        // Base spin scales smoothly from MIN_LAUNCH_SPIN_DEG (light flick) through BASE_FLICK_SPIN_DEG
+        // (mid-power flick) up to higher speeds on strong flicks; off-axis flicks add extra torque.
+        val powerMagnitude = MIN_LAUNCH_SPIN_DEG +
+            aim.powerNormalized * (BASE_FLICK_SPIN_DEG - MIN_LAUNCH_SPIN_DEG) * 1.95f
+        val angleTorqueBoost = kotlin.math.abs(cross) *
+            (0.35f + 0.65f * aim.powerNormalized) * FLICK_SPIN_FACTOR
 
-        // Blend in a subtle natural tabletop baseline spin for straight or near-straight flicks
-        val straightnessBlend = 1f - (kotlin.math.abs(cross) / 0.45f).coerceIn(0f, 1f)
-        val baselineComponent = directionSign *
-            (MIN_LAUNCH_SPIN_DEG + aim.powerNormalized * BASE_FLICK_SPIN_DEG) *
-            straightnessBlend
-
-        // Deterministic subtle micro-variation (±14%) derived from launch state (never flips sign)
+        // Deterministic subtle organic variation (±10%) derived from launch state (never flips sign)
         val variationPhase = pen.x * 0.017f +
             pen.y * 0.013f +
             aim.launchDirX * 3.1f +
@@ -128,19 +126,15 @@ object FlickController {
             aim.powerNormalized * 5.3f
         val variationScale = 1f + sin(variationPhase) * LAUNCH_SPIN_VARIATION_RATIO
 
-        val combined = (crossComponent + baselineComponent) * variationScale
-        val minFloor = MIN_LAUNCH_SPIN_DEG * 0.75f
-        val magnitude = kotlin.math.abs(combined)
-            .coerceAtLeast(minFloor)
-            .coerceAtMost(MAX_LAUNCH_SPIN_DEG)
-        val finalSign = if (combined == 0f) directionSign else if (combined > 0f) 1f else -1f
+        val magnitude = ((powerMagnitude + angleTorqueBoost) * variationScale)
+            .coerceIn(MIN_LAUNCH_SPIN_DEG, MAX_LAUNCH_SPIN_DEG)
 
-        return (finalSign * magnitude)
+        return (directionSign * magnitude)
             .coerceIn(-GamePhysics.MAX_ANGULAR_SPEED_DEG, GamePhysics.MAX_ANGULAR_SPEED_DEG)
     }
 
     /**
-     * Converts a valid AimState into a launched PenState with clamped velocity and subtle natural spin.
+     * Converts a valid AimState into a launched PenState with clamped velocity and strong natural spin.
      */
     fun applyLaunch(pen: PenState, aim: AimState): PenState? {
         if (!aim.isAiming || !aim.isLaunchable) return null

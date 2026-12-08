@@ -41,24 +41,29 @@ class MatchResultAndRewardTest {
         cpuDifficulty = null
     )
 
-    private fun simulateCompletedBestOf3(
+    private fun simulateCompletedMatch(
         config: MatchConfig,
         roundWinners: List<PlayerSlot>
     ): GameState {
         var state = RoundController.createInitialGameState(config)
         for ((index, winner) in roundWinners.withIndex()) {
-            val pen1 = if (winner == PlayerSlot.PLAYER_2) {
-                state.pen1.copy(isOutOfBounds = true, fallProgress = 1f)
+            val activeState = if (state.match.showFinalRoundAnnouncement) {
+                state.copy(match = state.match.copy(showFinalRoundAnnouncement = false))
             } else {
-                state.pen1
+                state
+            }
+            val pen1 = if (winner == PlayerSlot.PLAYER_2) {
+                activeState.pen1.copy(isOutOfBounds = true, fallProgress = 1f)
+            } else {
+                activeState.pen1
             }
             val pen2 = if (winner == PlayerSlot.PLAYER_1) {
-                state.pen2.copy(isOutOfBounds = true, fallProgress = 1f)
+                activeState.pen2.copy(isOutOfBounds = true, fallProgress = 1f)
             } else {
-                state.pen2
+                activeState.pen2
             }
-            val evaluated = RoundController.evaluateAfterSettled(state.match, pen1, pen2)
-            state = state.copy(match = evaluated, pen1 = pen1, pen2 = pen2)
+            val evaluated = RoundController.evaluateAfterSettled(activeState.match, pen1, pen2)
+            state = activeState.copy(match = evaluated, pen1 = pen1, pen2 = pen2)
             if (index < roundWinners.lastIndex && state.match.phase == MatchPhase.ROUND_OVER) {
                 state = RoundController.advanceToNextRound(state)
             }
@@ -68,9 +73,9 @@ class MatchResultAndRewardTest {
 
     @Test
     fun `1 human victory detection in vs cpu mode produces VICTORY outcome`() {
-        val completed = simulateCompletedBestOf3(
+        val completed = simulateCompletedMatch(
             vsCpuConfig(CpuDifficulty.MEDIUM),
-            listOf(PlayerSlot.PLAYER_1, PlayerSlot.PLAYER_1)
+            listOf(PlayerSlot.PLAYER_1, PlayerSlot.PLAYER_1, PlayerSlot.PLAYER_2, PlayerSlot.PLAYER_1)
         )
         val appVm = PenFightViewModel(InMemoryWalletPersistence(initialBalance = 250))
         val resultVm = MatchResultViewModel()
@@ -80,13 +85,15 @@ class MatchResultAndRewardTest {
         assertEquals(MatchOutcomeCategory.VICTORY, result!!.outcome)
         assertEquals(PlayerSlot.PLAYER_1, result.winnerSlot)
         assertEquals("Desk Champ", result.winnerName)
+        assertEquals(45, result.player1Score)
+        assertEquals(10, result.player2Score)
     }
 
     @Test
     fun `2 cpu victory detection in vs cpu mode produces DEFEAT outcome`() {
-        val completed = simulateCompletedBestOf3(
+        val completed = simulateCompletedMatch(
             vsCpuConfig(CpuDifficulty.HARD),
-            listOf(PlayerSlot.PLAYER_2, PlayerSlot.PLAYER_2)
+            listOf(PlayerSlot.PLAYER_2, PlayerSlot.PLAYER_2, PlayerSlot.PLAYER_1, PlayerSlot.PLAYER_2)
         )
         val appVm = PenFightViewModel(InMemoryWalletPersistence(initialBalance = 250))
         val resultVm = MatchResultViewModel()
@@ -96,25 +103,30 @@ class MatchResultAndRewardTest {
         assertEquals(MatchOutcomeCategory.DEFEAT, result!!.outcome)
         assertEquals(PlayerSlot.PLAYER_2, result.winnerSlot)
         assertEquals(CpuDifficulty.HARD.cpuNameEn, result.winnerName)
+        assertEquals(10, result.player1Score)
+        assertEquals(45, result.player2Score)
     }
 
     @Test
-    fun `3 best of 3 final result records 2-1 score and complete round history`() {
-        val completed = simulateCompletedBestOf3(
+    fun `3 completed 4-round match records 35-20 points and complete round history`() {
+        val completed = simulateCompletedMatch(
             vsCpuConfig(CpuDifficulty.MEDIUM),
-            listOf(PlayerSlot.PLAYER_1, PlayerSlot.PLAYER_2, PlayerSlot.PLAYER_1)
+            listOf(PlayerSlot.PLAYER_1, PlayerSlot.PLAYER_2, PlayerSlot.PLAYER_2, PlayerSlot.PLAYER_1)
         )
         val appVm = PenFightViewModel(InMemoryWalletPersistence(initialBalance = 100))
         val resultVm = MatchResultViewModel()
 
         val result = resultVm.finalizeCompletedMatch(completed, appVm::claimMatchReward)!!
-        assertEquals(2, result.player1Score)
-        assertEquals(1, result.player2Score)
-        assertEquals(3, result.statistics.totalRoundsPlayed)
-        assertEquals(3, result.statistics.roundHistory.size)
+        assertEquals(35, result.player1Score)
+        assertEquals(20, result.player2Score)
+        assertEquals(4, result.statistics.totalRoundsPlayed)
+        assertEquals(4, result.statistics.roundHistory.size)
         assertEquals(1, result.statistics.roundHistory[0].roundNumber)
         assertEquals(2, result.statistics.roundHistory[1].roundNumber)
         assertEquals(3, result.statistics.roundHistory[2].roundNumber)
+        assertEquals(4, result.statistics.roundHistory[3].roundNumber)
+        assertTrue(result.statistics.roundHistory[3].isFinalRound)
+        assertEquals(25, result.statistics.roundHistory[3].pointsAwarded)
     }
 
     @Test
@@ -178,15 +190,16 @@ class MatchResultAndRewardTest {
         assertEquals(RewardReason.TWO_PLAYER_NO_REWARD, reward.reason)
 
         // End-to-end verification in Two Player mode keeps wallet unchanged
-        val completed = simulateCompletedBestOf3(
+        val completed = simulateCompletedMatch(
             twoPlayerConfig(),
-            listOf(PlayerSlot.PLAYER_2, PlayerSlot.PLAYER_2)
+            listOf(PlayerSlot.PLAYER_2, PlayerSlot.PLAYER_2, PlayerSlot.PLAYER_1, PlayerSlot.PLAYER_2)
         )
         val appVm = PenFightViewModel(InMemoryWalletPersistence(initialBalance = 250))
         val resultVm = MatchResultViewModel(calc)
         val result = resultVm.finalizeCompletedMatch(completed, appVm::claimMatchReward)!!
         assertEquals(MatchOutcomeCategory.VICTORY, result.outcome)
         assertEquals("Tanvir", result.winnerName)
+        assertEquals(45, result.player2Score)
         assertEquals(0, result.reward.totalCoinsEarned)
         assertEquals(250, appVm.uiState.value.coinBalance)
     }
@@ -224,9 +237,9 @@ class MatchResultAndRewardTest {
         val persistence = InMemoryWalletPersistence(initialBalance = 200)
         val appVm = PenFightViewModel(persistence)
         val resultVm = MatchResultViewModel()
-        val completed = simulateCompletedBestOf3(
+        val completed = simulateCompletedMatch(
             vsCpuConfig(CpuDifficulty.MEDIUM),
-            listOf(PlayerSlot.PLAYER_1, PlayerSlot.PLAYER_1)
+            listOf(PlayerSlot.PLAYER_1, PlayerSlot.PLAYER_2, PlayerSlot.PLAYER_2, PlayerSlot.PLAYER_1)
         )
 
         val first = resultVm.finalizeCompletedMatch(completed, appVm::claimMatchReward)!!
@@ -365,9 +378,9 @@ class MatchResultAndRewardTest {
         val resultVm = MatchResultViewModel()
 
         // Human Victory -> VICTORY destination
-        val winState = simulateCompletedBestOf3(
+        val winState = simulateCompletedMatch(
             vsCpuConfig(CpuDifficulty.EASY),
-            listOf(PlayerSlot.PLAYER_1, PlayerSlot.PLAYER_1)
+            listOf(PlayerSlot.PLAYER_1, PlayerSlot.PLAYER_1, PlayerSlot.PLAYER_1, PlayerSlot.PLAYER_1)
         )
         resultVm.finalizeCompletedMatch(winState, appVm::claimMatchReward)
         assertEquals(MatchResultDestination.VICTORY, resultVm.uiState.value.pendingDestination)
@@ -379,9 +392,9 @@ class MatchResultAndRewardTest {
         assertNull(resultVm.uiState.value.currentResult)
 
         // CPU Victory -> DEFEAT destination
-        val lossState = simulateCompletedBestOf3(
+        val lossState = simulateCompletedMatch(
             vsCpuConfig(CpuDifficulty.EASY),
-            listOf(PlayerSlot.PLAYER_2, PlayerSlot.PLAYER_2)
+            listOf(PlayerSlot.PLAYER_2, PlayerSlot.PLAYER_2, PlayerSlot.PLAYER_2, PlayerSlot.PLAYER_2)
         )
         resultVm.finalizeCompletedMatch(lossState, appVm::claimMatchReward)
         assertEquals(MatchResultDestination.DEFEAT, resultVm.uiState.value.pendingDestination)

@@ -19,15 +19,19 @@ object GamePhysics {
     const val PHYSICS_SUBSTEPS = 2
 
     const val MAX_LINEAR_SPEED = 1850f
-    const val MAX_ANGULAR_SPEED_DEG = 680f
+    const val MAX_ANGULAR_SPEED_DEG = 1280f
     const val LINEAR_DRAG = 2.15f
     const val COULOMB_DECEL = 115f
-    const val ANGULAR_DRAG = 2.65f
+    const val ANGULAR_DRAG = 0.82f
+    const val ANGULAR_COULOMB_GLIDE = 6f
+    const val ANGULAR_COULOMB_SETTLE = 320f
+    const val ANGULAR_SETTLE_SPEED_BAND = 160f
 
     const val STOP_SPEED_THRESHOLD = 18f
-    const val STOP_ANGULAR_THRESHOLD = 12f
+    const val STOP_ANGULAR_THRESHOLD = 10f
     const val RESTITUTION = 0.86f
     const val COLLISION_TORQUE_FACTOR = 0.36f
+    const val STRONG_COLLISION_INTENSITY_THRESHOLD = 0.62f
 
     const val SLOW_MOTION_DURATION = 0.52f
     const val SLOW_MOTION_TIME_SCALE = 0.34f
@@ -45,7 +49,9 @@ object GamePhysics {
         val slowMotionTimer: Float,
         val allSettled: Boolean,
         val hadCollision: Boolean = false,
+        val isStrongCollision: Boolean = false,
         val knockbackBoostApplied: Boolean = false,
+        val hitDeskBoundary: Boolean = false,
         val pen1FellNow: Boolean = false,
         val pen2FellNow: Boolean = false
     )
@@ -106,8 +112,13 @@ object GamePhysics {
         val p2HalfLen = pen2.length * 0.5f
         val minDist = pen1.radius + pen2.radius
 
+        val p1WasInHazardZone = !p1Out && isInDeskHazardRim(p1x, p1y)
+        val p2WasInHazardZone = !p2Out && isInDeskHazardRim(p2x, p2y)
+
         var hadCollision = false
+        var isStrongCollision = false
         var knockbackBoostApplied = false
+        var hitDeskBoundary = false
         var pen1FellNow = false
         var pen2FellNow = false
         var p1BoostedCap = MAX_LINEAR_SPEED
@@ -125,13 +136,16 @@ object GamePhysics {
                 p1vy *= dragFactor
 
                 val speed1 = hypot(p1vx, p1vy)
-                if (speed1 > 0.001f) {
+                val postSpeed1 = if (speed1 > 0.001f) {
                     val reducedSpeed = (speed1 - COULOMB_DECEL * subDt).coerceAtLeast(0f)
                     val ratio = reducedSpeed / speed1
                     p1vx *= ratio
                     p1vy *= ratio
+                    reducedSpeed
+                } else {
+                    0f
                 }
-                p1AngVel *= exp(-ANGULAR_DRAG * subDt)
+                p1AngVel = dampAngularVelocity(p1AngVel, postSpeed1, subDt)
             } else if (p1Fall < 1f) {
                 p1x += p1vx * 0.45f * subDt
                 p1y += p1vy * 0.45f * subDt
@@ -150,13 +164,16 @@ object GamePhysics {
                 p2vy *= dragFactor
 
                 val speed2 = hypot(p2vx, p2vy)
-                if (speed2 > 0.001f) {
+                val postSpeed2 = if (speed2 > 0.001f) {
                     val reducedSpeed = (speed2 - COULOMB_DECEL * subDt).coerceAtLeast(0f)
                     val ratio = reducedSpeed / speed2
                     p2vx *= ratio
                     p2vy *= ratio
+                    reducedSpeed
+                } else {
+                    0f
                 }
-                p2AngVel *= exp(-ANGULAR_DRAG * subDt)
+                p2AngVel = dampAngularVelocity(p2AngVel, postSpeed2, subDt)
             } else if (p2Fall < 1f) {
                 p2x += p2vx * 0.45f * subDt
                 p2y += p2vy * 0.45f * subDt
@@ -274,6 +291,9 @@ object GamePhysics {
 
                         val baseIntensity = (abs(velAlongNormal) / 1100f).coerceIn(0.25f, 1f)
                         val impactIntensity = if (applyBoostNow) 1f else baseIntensity
+                        if (applyBoostNow || impactIntensity >= STRONG_COLLISION_INTENSITY_THRESHOLD) {
+                            isStrongCollision = true
+                        }
                         nextImpact = ImpactFeedback(
                             x = contactX,
                             y = contactY,
@@ -367,6 +387,14 @@ object GamePhysics {
             fallProgress = p2Fall
         )
 
+        // Detect light wooden desk rim contact when a moving pen enters the hazard edge strip
+        if (!p1Out && !p1WasInHazardZone && isInDeskHazardRim(p1x, p1y) && hypot(p1vx, p1vy) >= 95f) {
+            hitDeskBoundary = true
+        }
+        if (!p2Out && !p2WasInHazardZone && isInDeskHazardRim(p2x, p2y) && hypot(p2vx, p2vy) >= 95f) {
+            hitDeskBoundary = true
+        }
+
         return PhysicsStepResult(
             pen1 = updatedPen1,
             pen2 = updatedPen2,
@@ -375,10 +403,23 @@ object GamePhysics {
             slowMotionTimer = nextSlowMo,
             allSettled = isSettled(updatedPen1, updatedPen2),
             hadCollision = hadCollision,
+            isStrongCollision = isStrongCollision,
             knockbackBoostApplied = knockbackBoostApplied,
+            hitDeskBoundary = hitDeskBoundary,
             pen1FellNow = pen1FellNow,
             pen2FellNow = pen2FellNow
         )
+    }
+
+    private fun isInDeskHazardRim(x: Float, y: Float): Boolean {
+        if (!DeskBounds.isInsideDesk(x, y)) return false
+        val margin = minOf(
+            x - DeskBounds.LEFT,
+            DeskBounds.RIGHT - x,
+            y - DeskBounds.TOP,
+            DeskBounds.BOTTOM - y
+        )
+        return margin <= DeskBounds.HAZARD_STRIP_WIDTH
     }
 
     fun isSettled(pen1: PenState, pen2: PenState): Boolean {
@@ -393,6 +434,24 @@ object GamePhysics {
         } else {
             vx to vy
         }
+    }
+
+    private fun dampAngularVelocity(
+        angularVelocity: Float,
+        linearSpeed: Float,
+        subDt: Float
+    ): Float {
+        if (abs(angularVelocity) <= 0.0001f) return 0f
+        var damped = angularVelocity * exp(-ANGULAR_DRAG * subDt)
+        // Smooth quadratic transition from low gliding rotational friction to resting tabletop contact
+        // friction as the pen slows down, preventing abrupt freezes or endless asymptotic spin tails.
+        val settleBlend = (1f - (linearSpeed / ANGULAR_SETTLE_SPEED_BAND)).coerceIn(0f, 1f)
+        val coulombDecel = ANGULAR_COULOMB_GLIDE +
+            (ANGULAR_COULOMB_SETTLE - ANGULAR_COULOMB_GLIDE) * settleBlend * settleBlend
+        val absW = abs(damped)
+        val reduced = (absW - coulombDecel * subDt).coerceAtLeast(0f)
+        damped = if (damped >= 0f) reduced else -reduced
+        return damped
     }
 
     private fun normalizeAngle(angle: Float): Float {

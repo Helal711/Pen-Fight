@@ -29,4 +29,6 @@
     <string name="cd_golden_smash_ability">Activate Golden Smash special pen ability</string>
     <string name="cd_leaderboard_podium">Top three local leaderboard podium</string>
     <string name="cd_rarity_badge">Pen rarity indicator</string>
+    <string name="cd_edit_player_name">Edit player display name</string>
+    <string name="developer_name">Md Al Helal Sarkar</string>
 </resources>

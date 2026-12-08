@@ -2,6 +2,7 @@ package com.example.leaderboard
 
 import androidx.lifecycle.ViewModel
 import com.example.game.result.MatchResult
+import com.example.settings.PlayerNameValidator
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -20,7 +21,7 @@ class LeaderboardViewModel(
     )
     private var persistenceAttached = false
     private var currentTab: LeaderboardTab = LeaderboardTab.WEEKLY
-    private var activePlayerName: String = "Desk Champ"
+    private var activePlayerName: String = PlayerNameValidator.DEFAULT_PLAYER_NAME
 
     private val _uiState = MutableStateFlow(
         repository.buildUiState(tab = currentTab, currentPlayerName = activePlayerName)
@@ -30,8 +31,19 @@ class LeaderboardViewModel(
     fun attachPersistence(persistence: LeaderboardPersistence, playerName: String = activePlayerName) {
         if (persistenceAttached) return
         persistenceAttached = true
-        activePlayerName = playerName
+        activePlayerName = PlayerNameValidator.sanitizeOrDefault(playerName)
         repository.attachPersistence(persistence)
+        refreshState()
+    }
+
+    /**
+     * Reflects an edited player display name across Leaderboard tabs immediately
+     * without resetting or erasing any recorded match statistics.
+     */
+    fun updatePlayerName(playerName: String) {
+        val safeName = PlayerNameValidator.sanitizeOrDefault(playerName)
+        if (activePlayerName == safeName) return
+        activePlayerName = safeName
         refreshState()
     }
 

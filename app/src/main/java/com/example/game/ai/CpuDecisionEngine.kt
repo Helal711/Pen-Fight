@@ -32,7 +32,18 @@ class CpuDecisionEngine(
         state: GameState,
         difficulty: CpuDifficulty
     ): CpuShotDecision {
-        val profile = profileProvider(difficulty)
+        val baseProfile = profileProvider(difficulty)
+        val extraLevels = (state.match.levelNumber - 3).coerceIn(0, 6)
+        val profile = if (extraLevels > 0 && difficulty == CpuDifficulty.HARD) {
+            baseProfile.copy(
+                aimJitterMaxDegrees = (baseProfile.aimJitterMaxDegrees - extraLevels * 0.25f).coerceAtLeast(1.6f),
+                powerJitterRange = (baseProfile.powerJitterRange - extraLevels * 0.004f).coerceAtLeast(0.018f),
+                knockoutWeight = baseProfile.knockoutWeight + extraLevels * 0.08f,
+                edgeSafetyWeight = baseProfile.edgeSafetyWeight + extraLevels * 0.05f
+            )
+        } else {
+            baseProfile
+        }
         val context = CpuTargetSelector.analyze(state)
 
         val (idealAngle, idealPower) = when (difficulty) {

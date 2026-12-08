@@ -695,15 +695,24 @@ fun RoundHistorySection(
                                 modifier = Modifier.size(13.dp)
                             )
                         }
+                        val roundTitle = if (round.isFinalRound) {
+                            copy.finalRoundTitle
+                        } else {
+                            String.format(copy.roundLabelFormat, round.roundNumber)
+                        }
                         Text(
-                            text = String.format(copy.roundLabelFormat, round.roundNumber) +
+                            text = roundTitle +
                                 if (round.outcome == RoundOutcomeType.DRAW && idx < history.lastIndex) " • ${copy.roundDrawShort}" else "",
                             style = MaterialTheme.typography.labelMedium,
                             color = colors.inkSecondary
                         )
                     }
                     Text(
-                        text = labelText,
+                        text = if (round.pointsAwarded > 0) {
+                            "$labelText (${String.format(copy.pointsAwardedFormat, round.pointsAwarded)})"
+                        } else {
+                            labelText
+                        },
                         style = MaterialTheme.typography.titleSmall,
                         color = accent,
                         maxLines = 1,

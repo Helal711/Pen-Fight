@@ -47,6 +47,7 @@ import com.example.game.PlayerSlot
 import com.example.ui.components.ArenaPlayfieldCanvas
 import com.example.ui.components.ArenaTurnBanner
 import com.example.ui.components.CoinWalletPill
+import com.example.ui.components.FinalRoundAnnouncementOverlay
 import com.example.ui.components.FlickPowerMeter
 import com.example.ui.components.GoldenSmashAbilityButton
 import com.example.ui.components.PauseMenuOverlay
@@ -113,10 +114,19 @@ fun ArenaStageScreen(
                     }
                 }
                 is GameFeedbackEvent.PenCollision -> {
-                    soundPlayer.playSfx(SoundEffect.PEN_COLLISION)
+                    soundPlayer.playSfx(
+                        if (event.isGoldenSmash || event.isStrongImpact) {
+                            SoundEffect.PEN_STRONG_COLLISION
+                        } else {
+                            SoundEffect.PEN_COLLISION
+                        }
+                    )
                     hapticPlayer.trigger(
                         if (event.isGoldenSmash) HapticCue.GOLDEN_SMASH else HapticCue.PEN_COLLISION
                     )
+                }
+                GameFeedbackEvent.DeskBoundaryHit -> {
+                    soundPlayer.playSfx(SoundEffect.DESK_BOUNDARY)
                 }
                 GameFeedbackEvent.PenFellOffDesk -> {
                     soundPlayer.playSfx(SoundEffect.PEN_FALLING)
@@ -126,6 +136,10 @@ fun ArenaStageScreen(
                     if (!event.isDraw) {
                         soundPlayer.playSfx(SoundEffect.ROUND_VICTORY)
                     }
+                    hapticPlayer.trigger(HapticCue.ROUND_RESULT)
+                }
+                GameFeedbackEvent.FinalRoundUnlocked -> {
+                    soundPlayer.playSfx(SoundEffect.SCHOOL_BELL)
                     hapticPlayer.trigger(HapticCue.ROUND_RESULT)
                 }
                 GameFeedbackEvent.MatchCompleted -> {
@@ -228,6 +242,7 @@ fun ArenaStageScreen(
                         player = gameState.match.player2,
                         isActiveTurn = gameState.match.currentTurn == PlayerSlot.PLAYER_2,
                         accentColor = colors.penOrange,
+                        copy = copy,
                         testTag = "arena_player2_card",
                         modifier = Modifier.weight(1f, fill = false)
                     )
@@ -259,6 +274,7 @@ fun ArenaStageScreen(
                 ) {
                     RoundTrackerPill(
                         roundNumber = gameState.match.currentRound,
+                        levelNumber = gameState.match.levelNumber,
                         copy = copy
                     )
                     ArenaTurnBanner(
@@ -302,13 +318,21 @@ fun ArenaStageScreen(
                         player = gameState.match.player1,
                         isActiveTurn = gameState.match.currentTurn == PlayerSlot.PLAYER_1,
                         accentColor = colors.penBlue,
+                        copy = copy,
                         testTag = "arena_player1_card"
                     )
                 }
                 Spacer(modifier = Modifier.height(2.dp))
             }
 
-            // Round Result & Best-of-3 Match Victory overlay
+            // Prominent Final Round (+25 pts) announcement overlay before Round 4 begins
+            FinalRoundAnnouncementOverlay(
+                match = gameState.match,
+                copy = copy,
+                onStartFinalRound = gameViewModel::dismissFinalRoundAnnouncement
+            )
+
+            // Round Result overlay
             RoundResultOverlay(
                 match = gameState.match,
                 copy = copy,

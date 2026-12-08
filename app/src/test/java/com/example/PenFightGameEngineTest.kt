@@ -175,10 +175,10 @@ class PenFightGameEngineTest {
     }
 
     @Test
-    fun `best of 3 match awards victory at 2 round wins and handles draw replay`() {
+    fun `match awards +10 per regular round, unlocks Final Round for +25, and handles draw replay`() {
         var state = RoundController.createInitialGameState(twoPlayerConfig())
 
-        // Round 1: Both pens fall off -> Draw, round number stays 1
+        // Round 1: Both pens fall off -> Draw (0 pts), round number stays 1
         val drawMatch = RoundController.evaluateAfterSettled(
             match = state.match,
             pen1 = state.pen1.copy(isOutOfBounds = true, fallProgress = 1f),
@@ -188,12 +188,14 @@ class PenFightGameEngineTest {
         assertEquals(RoundOutcomeType.DRAW, drawMatch.lastRoundResult?.outcome)
         assertEquals(0, drawMatch.player1.roundsWon)
         assertEquals(0, drawMatch.player2.roundsWon)
+        assertEquals(0, drawMatch.player1.score)
+        assertEquals(0, drawMatch.player2.score)
 
         state = RoundController.advanceToNextRound(state.copy(match = drawMatch))
         assertEquals(1, state.match.currentRound)
         assertEquals(MatchPhase.READY_FOR_FLICK, state.match.phase)
 
-        // Round 1 replay: Pen 2 falls off -> Player 1 gets 1st win
+        // Round 1 replay: Pen 2 falls off -> Player 1 gets +10 pts
         val r1Win = RoundController.evaluateAfterSettled(
             match = state.match,
             pen1 = state.pen1,
@@ -201,20 +203,50 @@ class PenFightGameEngineTest {
         )
         assertEquals(MatchPhase.ROUND_OVER, r1Win.phase)
         assertEquals(1, r1Win.player1.roundsWon)
+        assertEquals(10, r1Win.player1.score)
         assertEquals("Rafi", r1Win.lastRoundResult?.winnerName)
 
         state = RoundController.advanceToNextRound(state.copy(match = r1Win))
         assertEquals(2, state.match.currentRound)
 
-        // Round 2: Pen 2 falls off again -> Player 1 reaches 2 wins and wins Best-of-3 match!
-        val matchWin = RoundController.evaluateAfterSettled(
+        // Round 2: Pen 2 falls off -> Player 1 reaches 20 pts
+        val r2Win = RoundController.evaluateAfterSettled(
             match = state.match,
+            pen1 = state.pen1,
+            pen2 = state.pen2.copy(isOutOfBounds = true, fallProgress = 1f)
+        )
+        assertEquals(MatchPhase.ROUND_OVER, r2Win.phase)
+        assertEquals(20, r2Win.player1.score)
+
+        state = RoundController.advanceToNextRound(state.copy(match = r2Win))
+        assertEquals(3, state.match.currentRound)
+
+        // Round 3: Pen 1 falls off -> Player 2 gets +10 pts; Final Round unlocks on advance!
+        val r3Win = RoundController.evaluateAfterSettled(
+            match = state.match,
+            pen1 = state.pen1.copy(isOutOfBounds = true, fallProgress = 1f),
+            pen2 = state.pen2
+        )
+        assertEquals(MatchPhase.ROUND_OVER, r3Win.phase)
+        assertEquals(20, r3Win.player1.score)
+        assertEquals(10, r3Win.player2.score)
+
+        state = RoundController.advanceToNextRound(state.copy(match = r3Win))
+        assertEquals(4, state.match.currentRound)
+        assertTrue(state.match.isFinalRound)
+        assertTrue(state.match.showFinalRoundAnnouncement)
+
+        // Final Round (Round 4): Pen 2 falls off -> Player 1 gets +25 pts (45-10) and wins match!
+        val matchWin = RoundController.evaluateAfterSettled(
+            match = state.match.copy(showFinalRoundAnnouncement = false),
             pen1 = state.pen1,
             pen2 = state.pen2.copy(isOutOfBounds = true, fallProgress = 1f)
         )
         assertEquals(MatchPhase.MATCH_OVER, matchWin.phase)
         assertEquals(PlayerSlot.PLAYER_1, matchWin.matchWinner)
-        assertEquals(2, matchWin.player1.roundsWon)
+        assertEquals(45, matchWin.player1.score)
+        assertEquals(10, matchWin.player2.score)
+        assertEquals(3, matchWin.player1.roundsWon)
     }
 
     @Test
